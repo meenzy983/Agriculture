@@ -3,7 +3,7 @@ server:
 
 spring:
   datasource:
-    url: jdbc:mysql://192.168.20.31:3306/smart_greenhouse?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
+    url: jdbc:mysql://192.168.20.31:3306/greenhouse_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
     username: root
     password: 114514
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -12,5 +12,5 @@ mqtt:
   broker-url: tcp://192.168.20.31:1883
   client-id: backend-${random.value}
   topics:
-    data: device+/data
-    control: device/control
+    data: device/data
+    control: device/command
