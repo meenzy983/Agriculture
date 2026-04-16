@@ -116,4 +116,56 @@ public class DeviceBindService {
 
         return Result.success("success", responseList);
     }
+    // --- 8.3 根据设备ID反查所属大棚ID ---
+    /**
+     * 给外部接口调用（如 Controller），返回统一的结果对象
+     */
+    public Result<String> getGreenhouseIdByDeviceId(String deviceId) {
+        String greenhouseId = queryGreenhouseId(deviceId);
+        if (greenhouseId == null) {
+            return Result.error(404, "未找到该设备所属的大棚绑定信息");
+        }
+        return Result.success("查询成功", greenhouseId);
+    }
+
+    /**
+     * 给内部 Service 调用，直接返回字符串或抛出异常
+     */
+    public String queryGreenhouseId(String deviceId) {
+        if (deviceId == null || deviceId.trim().isEmpty()) {
+            return null;
+        }
+
+        // 由于 device_id 是主键，直接 selectById 效率最高
+        DeviceBind bind = deviceBindMapper.selectById(deviceId);
+
+        if (bind != null && bind.getGreenhouseId() != null) {
+            return bind.getGreenhouseId();
+        }
+        return null;
+    }
+    // --- 8.4 解绑设备 ---
+    public Result<String> unbindDevice(String deviceId) {
+        // 1. 基础校验
+        if (deviceId == null || deviceId.trim().isEmpty()) {
+            return Result.error(400, "设备ID不能为空");
+        }
+
+        // 2. 查询设备是否存在（顺便查出它属于哪个大棚，方便打日志）
+        DeviceBind existDevice = deviceBindMapper.selectById(deviceId);
+        if (existDevice == null) {
+            return Result.error(404, "解绑失败：设备不存在或已经解绑");
+        }
+
+        // 3. 执行物理删除（从绑定表中移除）
+        int rows = deviceBindMapper.deleteById(deviceId);
+
+        if (rows > 0) {
+            // 这里如果你之前类头上没加 @Slf4j，可以用 System.out.println，推荐在类上加上 @Slf4j
+            System.out.println("🗑️ 设备 [" + deviceId + "] 已从大棚 [" + existDevice.getGreenhouseId() + "] 成功解绑");
+            return Result.success("设备解绑成功", null);
+        } else {
+            return Result.error(500, "解绑失败：数据库异常，请稍后重试");
+        }
+    }
 }

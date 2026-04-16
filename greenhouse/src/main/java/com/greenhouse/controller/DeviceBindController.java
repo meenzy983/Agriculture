@@ -34,4 +34,13 @@ public class DeviceBindController {
             // 这里必须有 @RequestParam，最好显式指定 value，这样最稳妥！
             @RequestParam(value = "greenhouseId", required = true) String greenhouseId) {
         return deviceBindService.listDevices(greenhouseId);}
+    /**
+     * API 8.4 设备解绑
+     * 请求方式: DELETE 或者 POST (推荐 DELETE，更符合 RESTful 规范)
+     * 路径: /api/device/unbind?deviceId=你的设备ID
+     */
+    @DeleteMapping("/unbind")
+    public Result<String> unbindDevice(@RequestParam("deviceId") String deviceId) {
+        return deviceBindService.unbindDevice(deviceId);
+    }
 }
