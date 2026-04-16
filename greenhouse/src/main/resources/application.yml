@@ -3,7 +3,7 @@ server:
 
 spring:
   datasource:
-    url: jdbc:mysql://192.168.20.31:3306/greenhouse_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
+    url: "jdbc:mysql://192.168.20.31:3306/greenhouse_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai"
     username: root
     password: 114514
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -14,3 +14,10 @@ mqtt:
   topics:
     data: device/data
     control: device/command
+
+
+# MyBatis-Plus 配置（可选，但推荐加上，方便控制台看 SQL）
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
