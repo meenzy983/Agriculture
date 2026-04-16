@@ -8,6 +8,7 @@ import com.greenhouse.entity.DeviceBind;
 import com.greenhouse.entity.DeviceData;
 import com.greenhouse.mapper.DeviceBindMapper;
 import com.greenhouse.mapper.DeviceDataMapper;
+import com.greenhouse.util.DeviceTopicUtil;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -56,6 +57,23 @@ public class DeviceBindService {
         return Result.success("设备绑定成功", data);
     }
 
+
+    // 在 DeviceBindService 类中添加
+    public String resolveDeviceName(String greenhouseId) {
+        if (greenhouseId == null || greenhouseId.trim().isEmpty()) {
+            throw new IllegalArgumentException("error: 无效的大棚ID");
+        }
+        // 查询该大棚绑定的第一个设备（可根据业务调整规则，比如按创建时间取第一个）
+        QueryWrapper<DeviceBind> wrapper = new QueryWrapper<>();
+        wrapper.eq("greenhouse_id", greenhouseId)
+                .last("LIMIT 1");
+        DeviceBind bind = deviceBindMapper.selectOne(wrapper);
+        if (bind == null || bind.getDeviceId() == null || bind.getDeviceId().trim().isEmpty()) {
+            throw new IllegalArgumentException("error: 大棚未绑定设备");
+        }
+        // 可选：使用 DeviceTopicUtil 规范化设备名
+        return DeviceTopicUtil.normalizeDeviceName(bind.getDeviceId());
+    }
     // --- 8.2 查询设备列表 ---
     public Result<List<DeviceListItemResponse>> listDevices(String greenhouseId) {
         // 1. 查询该大棚下绑定的所有设备

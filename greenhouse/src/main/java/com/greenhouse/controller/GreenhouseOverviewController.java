@@ -17,12 +17,12 @@ public class GreenhouseOverviewController {
         this.greenhouseOverviewService = greenhouseOverviewService;
     }
 
-    @GetMapping("/overview")
     public Result<List<GreenhouseOverviewResponse>> overview() {
         try {
-            return Result.success(greenhouseOverviewService.getOverview());
+            List<GreenhouseOverviewResponse> data = greenhouseOverviewService.getOverview();
+            return Result.success("success", data);  // 补全 message 参数
         } catch (Exception e) {
-            return Result.error("error: 数据库查询失败", null);
+            return Result.error(500, "error: 数据库查询失败");  // 正确使用 error(code, message)
         }
     }
 }

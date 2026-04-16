@@ -17,21 +17,23 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
+import com.greenhouse.service.greenhouse.DeviceBindService;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 @Service
 public class SensorService {
     private final DeviceDataMapper deviceDataMapper;
-    private final DeviceBindingService deviceBindingService;
+    private final DeviceBindService deviceBindService;
 
-    public SensorService(DeviceDataMapper deviceDataMapper, DeviceBindingService deviceBindingService) {
+    public SensorService(DeviceDataMapper deviceDataMapper, DeviceBindService deviceBindService) {
         this.deviceDataMapper = deviceDataMapper;
-        this.deviceBindingService = deviceBindingService;
+        this.deviceBindService = deviceBindService;
     }
 
     public Map<String, Object> getLatestSensorData(String greenhouseId) {
-        String deviceName = deviceBindingService.resolveDeviceName(greenhouseId);
+        String deviceName = deviceBindService.resolveDeviceName(greenhouseId);
         LambdaQueryWrapper<DeviceData> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(DeviceData::getDeviceName, deviceName)
                 .orderByDesc(DeviceData::getReceivedTime)
@@ -60,7 +62,7 @@ public class SensorService {
             throw new IllegalArgumentException("error: 开始时间不能晚于结束时间");
         }
 
-        String deviceName = deviceBindingService.resolveDeviceName(greenhouseId);
+        String deviceName = deviceBindService.resolveDeviceName(greenhouseId);
         LambdaQueryWrapper<DeviceData> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(DeviceData::getDeviceName, deviceName)
                 .between(DeviceData::getReceivedTime, start, end)

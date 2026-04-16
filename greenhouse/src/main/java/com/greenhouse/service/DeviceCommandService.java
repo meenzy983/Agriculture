@@ -4,17 +4,19 @@ import com.alibaba.fastjson2.JSON;
 import com.greenhouse.mqtt.MqttPublisher;
 import java.util.LinkedHashMap;
 import java.util.Map;
+
+import com.greenhouse.service.greenhouse.DeviceBindService;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 @Service
 public class DeviceCommandService {
     private final MqttPublisher mqttPublisher;
-    private final DeviceBindingService deviceBindingService;
+    private final DeviceBindService deviceBindService;
 
-    public DeviceCommandService(MqttPublisher mqttPublisher, DeviceBindingService deviceBindingService) {
+    public DeviceCommandService(MqttPublisher mqttPublisher, DeviceBindService deviceBindingService) {
         this.mqttPublisher = mqttPublisher;
-        this.deviceBindingService = deviceBindingService;
+        this.deviceBindService = deviceBindingService;
     }
 
     public Map<String, Object> buildAndSendCommand(String greenhouseId, String device, Boolean turnOn) {
@@ -42,7 +44,7 @@ public class DeviceCommandService {
         mqttPayload.put("command_name", commandName);
         mqttPayload.put("paras", paras);
         String mqttPayloadText = JSON.toJSONString(mqttPayload);
-        String deviceName = deviceBindingService.resolveDeviceName(greenhouseId);
+        String deviceName = deviceBindService.resolveDeviceName(greenhouseId);
         try {
             mqttPublisher.publishCommand(deviceName, mqttPayloadText);
         } catch (Exception e) {

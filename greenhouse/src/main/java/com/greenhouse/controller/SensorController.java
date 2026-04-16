@@ -28,15 +28,17 @@ public class SensorController {
     public Result<Map<String, Object>> requestLatest(@RequestBody SensorRequestDto request) {
         try {
             if (request == null || !StringUtils.hasText(request.getGreenhouseId())) {
-                return Result.error("error: 无效的大棚ID", new LinkedHashMap<>());
+                // 错误时只返回 code 和 message，不携带 data
+                return Result.error(400, "error: 无效的大棚ID");
             }
             if (!"request_data".equals(request.getAction())) {
-                return Result.error("error: action 必须为 request_data", new LinkedHashMap<>());
+                return Result.error(400, "error: action 必须为 request_data");
             }
             Map<String, Object> data = sensorService.getLatestSensorData(request.getGreenhouseId());
-            return Result.success(data);
+            // success 需要两个参数：消息和数据
+            return Result.success("success", data);
         } catch (Exception e) {
-            return Result.error(e.getMessage(), new LinkedHashMap<>());
+            return Result.error(500, e.getMessage());
         }
     }
 
@@ -47,9 +49,9 @@ public class SensorController {
                                                   @RequestParam(value = "interval", required = false, defaultValue = "hour") String interval) {
         try {
             List<HistoryDataPoint> data = sensorService.getHistory(greenhouseId, startTime, endTime, interval);
-            return Result.success(data);
+            return Result.success("success", data);
         } catch (Exception e) {
-            return Result.error(e.getMessage(), null);
+            return Result.error(500, e.getMessage());
         }
     }
 }

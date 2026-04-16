@@ -24,9 +24,9 @@ public class DeviceControlController {
                                                @RequestParam("turnOn") Boolean turnOn) {
         try {
             Map<String, Object> data = deviceCommandService.buildAndSendCommand(greenhouseId, device, turnOn);
-            return Result.success(data);
+            return Result.success("指令发送成功", data);   // 补全 message 参数
         } catch (Exception e) {
-            return Result.error(e.getMessage(), new LinkedHashMap<>());
+            return Result.error(500, e.getMessage());    // 使用正确的参数顺序和类型
         }
     }
 }
