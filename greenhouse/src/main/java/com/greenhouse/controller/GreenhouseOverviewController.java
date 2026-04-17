@@ -16,7 +16,7 @@ public class GreenhouseOverviewController {
     public GreenhouseOverviewController(GreenhouseOverviewService greenhouseOverviewService) {
         this.greenhouseOverviewService = greenhouseOverviewService;
     }
-
+@GetMapping("/overview")
     public Result<List<GreenhouseOverviewResponse>> overview() {
         try {
             List<GreenhouseOverviewResponse> data = greenhouseOverviewService.getOverview();
