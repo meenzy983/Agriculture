@@ -128,7 +128,7 @@ public class LinkageRuleService {
         response.setActions(parseJsonField(rule.getActionsData()));
         response.setEnable(rule.getEnable());
         response.setDescription(rule.getDescription());
-        response.setCreateTime(rule.getCreateTime());
+        response.setCreateTime(rule.getCreateTime().toString());
         return response;
     }
 

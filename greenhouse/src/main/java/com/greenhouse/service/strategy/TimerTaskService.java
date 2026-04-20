@@ -84,7 +84,7 @@ public class TimerTaskService {
         responseData.setExecuteTime(request.getExecuteTime());
         responseData.setEnable(request.getEnable());
         responseData.setDescription(request.getDescription());
-        responseData.setCreateTime(rule.getCreateTime().atZone(ZoneId.systemDefault()));
+        responseData.setCreateTime(rule.getCreateTime().atZone(ZoneId.systemDefault()).toString());
 
         return Result.success("定时规则保存成功", responseData);
     }

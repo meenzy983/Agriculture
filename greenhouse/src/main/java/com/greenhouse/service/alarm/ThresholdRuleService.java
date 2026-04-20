@@ -59,7 +59,7 @@ public class ThresholdRuleService {
         responseData.setMinValue(request.getMinValue());
         responseData.setMaxValue(request.getMaxValue());
         responseData.setEnable(request.getEnable());
-        responseData.setUpdateTime(rule.getUpdateTime().atZone(ZoneId.systemDefault()));
+        responseData.setUpdateTime(rule.getUpdateTime().atZone(ZoneId.systemDefault()).toString());
 
         return Result.success("规则保存成功", responseData);
     }
