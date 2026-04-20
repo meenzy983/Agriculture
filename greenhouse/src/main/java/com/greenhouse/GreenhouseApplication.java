@@ -12,7 +12,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public class GreenhouseApplication {
     public static void main(String[] args) {
         SpringApplication.run(GreenhouseApplication.class, args);
-        System.out.println("✅ 智慧大棚项目重生成功！8080端口已就绪！");
+        System.out.println("✅ 智慧大棚项目启动成功！8080端口已就绪！");
         //
          //
     }
