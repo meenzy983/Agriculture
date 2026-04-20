@@ -15,6 +15,7 @@ import org.eclipse.paho.client.mqttv3.MqttException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -30,18 +31,18 @@ import java.util.UUID;
 public class TimerTaskService {
 
     private final TimerRulesMapper timerRulesMapper;
-    // 💡 引入了查设备和发 MQTT 的组件
     private final DeviceBindMapper deviceBindMapper;
     private final MqttPublisher mqttPublisher;
 
-    public TimerTaskService(TimerRulesMapper timerRulesMapper, DeviceBindMapper deviceBindMapper, MqttPublisher mqttPublisher) {
+    public TimerTaskService(TimerRulesMapper timerRulesMapper,
+                            DeviceBindMapper deviceBindMapper,
+                            MqttPublisher mqttPublisher) {
         this.timerRulesMapper = timerRulesMapper;
         this.deviceBindMapper = deviceBindMapper;
         this.mqttPublisher = mqttPublisher;
     }
 
     public Result<TimerRuleResponse> saveOrUpdateTimerRule(TimerRuleSaveRequest request) {
-        // ... 原本的校验和保存逻辑（保持不动）
         String executeTime = request.getExecuteTime();
         if (executeTime.contains(" ")) {
             if (!CronExpression.isValidExpression(executeTime)) {
@@ -64,7 +65,7 @@ public class TimerTaskService {
         rule.setDescription(request.getDescription());
 
         String currentTimerId = request.getTimerId();
-        if (currentTimerId == null || currentTimerId.isEmpty()) {
+        if (!StringUtils.hasText(currentTimerId)) {
             currentTimerId = "timer_" + UUID.randomUUID().toString().substring(0, 8);
             rule.setTimerId(currentTimerId);
             rule.setCreateTime(LocalDateTime.now());
@@ -88,17 +89,33 @@ public class TimerTaskService {
         return Result.success("定时规则保存成功", responseData);
     }
 
-    // ================== 下面是全新的定时执行引擎 ==================
+    /**
+     * 获取定时控制规则列表。
+     */
+    public List<TimerRule> listTimerRules(String greenhouseId) {
+        LambdaQueryWrapper<TimerRule> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(StringUtils.hasText(greenhouseId), TimerRule::getGreenhouseId, greenhouseId)
+                .orderByDesc(TimerRule::getCreateTime);
+        return timerRulesMapper.selectList(queryWrapper);
+    }
 
     /**
-     * 💡 核心大脑：每分钟的第 0 秒，准时触发一次检查
+     * 根据 timerId 删除定时控制规则。
      */
+    public boolean deleteTimerRule(String timerId) {
+        if (!StringUtils.hasText(timerId)) {
+            throw new IllegalArgumentException("timerId不能为空");
+        }
+
+        LambdaQueryWrapper<TimerRule> deleteWrapper = new LambdaQueryWrapper<>();
+        deleteWrapper.eq(TimerRule::getTimerId, timerId);
+        return timerRulesMapper.delete(deleteWrapper) > 0;
+    }
+
     @Scheduled(cron = "0 * * * * ?")
     public void executeTimerTasks() {
-        // 抹除秒数，方便精确到分钟的比对
         ZonedDateTime now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
 
-        // 查出所有状态为开启 (enable = true) 的规则
         List<TimerRule> rules = timerRulesMapper.selectList(
                 new LambdaQueryWrapper<TimerRule>().eq(TimerRule::getEnable, true)
         );
@@ -109,61 +126,57 @@ public class TimerTaskService {
                 String executeTime = rule.getExecuteTime();
 
                 if (executeTime.contains(" ")) {
-                    // 【处理 Cron 周期规则】
                     CronExpression cron = CronExpression.parse(executeTime);
                     ZonedDateTime nextTime = cron.next(now.minusSeconds(1));
-                    // 如果这分钟刚好命中 Cron 表达式，就执行
                     if (nextTime != null && nextTime.truncatedTo(ChronoUnit.MINUTES).equals(now)) {
                         shouldExecute = true;
                     }
                 } else {
-                    // 【处理单次 ISO 时间规则】
                     ZonedDateTime targetTime = ZonedDateTime.parse(executeTime).truncatedTo(ChronoUnit.MINUTES);
-                    // 如果设定的时间已经到了，或者错过了（补偿执行）
                     if (targetTime.equals(now) || targetTime.isBefore(now)) {
                         shouldExecute = true;
-                        // 💡 单次任务执行完后，立刻在数据库里把它关掉 (enable=false)，防止以后每分钟都触发
                         rule.setEnable(false);
                         timerRulesMapper.updateById(rule);
                     }
                 }
 
                 if (shouldExecute) {
-                    log.info("⏰ 触发定时任务! 大棚: {}, 设备: {}, 动作: {}",
+                    log.info("Triggered timer task, greenhouseId={}, device={}, action={}",
                             rule.getGreenhouseId(), rule.getDevice(), rule.getAction() ? "ON" : "OFF");
-                    // 亲自下发指令
                     executeDirectCommand(rule.getGreenhouseId(), rule.getDevice(), rule.getAction());
                 }
-
             } catch (Exception e) {
-                log.error("❌ 定时任务解析执行异常, 规则ID: {}, 错误: {}", rule.getTimerId(), e.getMessage());
+                log.error("Failed to execute timer task, timerId={}, error={}", rule.getTimerId(), e.getMessage(), e);
             }
         }
     }
 
-    /**
-     * 💡 照搬联动引擎的“直发”逻辑，完美适配你的单设备
-     */
     private void executeDirectCommand(String greenhouseId, String device, Boolean turnOn) {
         DeviceBind actuator = deviceBindMapper.selectOne(
                 new LambdaQueryWrapper<DeviceBind>()
                         .eq(DeviceBind::getGreenhouseId, greenhouseId)
-                        .last("LIMIT 1") // 不限制类型，直接抓取你大棚下的那个“全能设备”
+                        .last("LIMIT 1")
         );
 
         if (actuator == null) {
-            log.warn("⚠️ 定时任务发送取消：大棚 {} 未绑定任何设备", greenhouseId);
+            log.warn("Skip timer task because no actuator is bound, greenhouseId={}", greenhouseId);
             return;
         }
 
         String actionStr = turnOn ? "ON" : "OFF";
-        String commandName = "Motor".equalsIgnoreCase(device) ? "Agriculture_Control_Motor" : "Agriculture_Control_Light";
+        String commandName = "Motor".equalsIgnoreCase(device)
+                ? "Agriculture_Control_Motor"
+                : "Agriculture_Control_Light";
 
         Map<String, Object> paras = new LinkedHashMap<>();
         paras.put("Light", "OFF");
         paras.put("Motor", "OFF");
-        if ("Motor".equalsIgnoreCase(device)) paras.put("Motor", actionStr);
-        if ("Light".equalsIgnoreCase(device)) paras.put("Light", actionStr);
+        if ("Motor".equalsIgnoreCase(device)) {
+            paras.put("Motor", actionStr);
+        }
+        if ("Light".equalsIgnoreCase(device)) {
+            paras.put("Light", actionStr);
+        }
 
         Map<String, Object> mqttPayload = new LinkedHashMap<>();
         mqttPayload.put("command_name", commandName);
@@ -174,6 +187,7 @@ public class TimerTaskService {
         } catch (MqttException e) {
             throw new RuntimeException(e);
         }
-        log.info("🚀 定时指令 [{}] 已成功发射至设备 [{}]", actionStr, actuator.getDeviceId());
+
+        log.info("Sent timer command [{}] to device [{}]", actionStr, actuator.getDeviceId());
     }
 }

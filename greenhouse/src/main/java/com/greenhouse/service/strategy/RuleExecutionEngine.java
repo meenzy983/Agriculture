@@ -166,6 +166,7 @@ public class RuleExecutionEngine {
 
     private void saveLog(LinkRule rule, String status, String errorMsg) {
         LinkLog log = new LinkLog();
+        log.setLinkageId(rule.getLinkageId());
         log.setGreenhouseId(rule.getGreenhouseId());
         log.setTriggerTime(LocalDateTime.now());
         log.setTriggerConditions(rule.getConditionData());
