@@ -35,4 +35,11 @@ public final class DeviceTopicUtil {
     public static String buildCommandTopic(String greenhouseIdOrDeviceName) {
         return normalizeDeviceName(greenhouseIdOrDeviceName) + "/command";
     }
+
+    public static boolean sameDevice(String left, String right) {
+        if (!StringUtils.hasText(left) || !StringUtils.hasText(right)) {
+            return false;
+        }
+        return normalizeDeviceName(left).equalsIgnoreCase(normalizeDeviceName(right));
+    }
 }

@@ -12,7 +12,7 @@ mqtt:
   broker-url: tcp://192.168.20.31:1883
   client-id: backend-${random.value}
   topics:
-    data: device/data
+    data: +/data
     control: device/command
 
 
