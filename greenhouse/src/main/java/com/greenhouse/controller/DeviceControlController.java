@@ -4,11 +4,10 @@ import com.greenhouse.common.result.Result;
 import com.greenhouse.service.DeviceCommandService;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
 
+import org.springframework.web.bind.annotation.*;
+
+@CrossOrigin(origins = "*")
 @RestController
 @RequestMapping("/api/device")
 public class DeviceControlController {
