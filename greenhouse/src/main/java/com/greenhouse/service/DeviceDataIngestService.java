@@ -13,6 +13,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import com.greenhouse.service.alarm.ThresholdRuleService;
+import com.greenhouse.util.DeviceTopicUtil;
+import java.time.LocalDateTime;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+
 @Slf4j
 @Service
 public class DeviceDataIngestService {
@@ -21,14 +28,18 @@ public class DeviceDataIngestService {
     private final RuleExecutionEngine ruleExecutionEngine;
     // 💡 核心改动 1：引入 DeviceBindService
     private final DeviceBindService deviceBindService;
+    // 💡 核心改动 1：加入阈值告警引擎
+    private final ThresholdRuleService thresholdRuleService;
 
     // 构造函数注入
     public DeviceDataIngestService(DeviceDataMapper deviceDataMapper,
                                    RuleExecutionEngine ruleExecutionEngine,
-                                   DeviceBindService deviceBindService) {
+                                   DeviceBindService deviceBindService,
+                                   ThresholdRuleService thresholdRuleService) {
         this.deviceDataMapper = deviceDataMapper;
         this.ruleExecutionEngine = ruleExecutionEngine;
         this.deviceBindService = deviceBindService;
+        this.thresholdRuleService = thresholdRuleService;
     }
 
     public void ingest(String topic, String payload) {
@@ -61,7 +72,12 @@ public class DeviceDataIngestService {
 
             log.info("📡 接收到设备 [{}] 的数据，该设备属于大棚 [{}]，准备唤醒规则引擎...", deviceName, greenhouseId);
 
-            // 把动态查出来的 greenhouseId 交给引擎去判断
+            // 💡 核心改动 2：兵分两路，互不干扰
+
+            // 第 1 路：触发纯数值告警检查 (查 limit_rules，推 WebSocket 给大屏)
+            thresholdRuleService.checkAndPushAlarm(greenhouseId, sensorData);
+
+            // 第 2 路：触发硬件联动控制引擎 (查 link_rules，下发 MQTT 控电机)
             ruleExecutionEngine.evaluateAndExecute(greenhouseId, sensorData);
 
         } catch (Exception e) {

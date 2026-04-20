@@ -60,10 +60,10 @@ public class RuleExecutionEngine {
                 if (isConditionMet(condition, sensorData)) {
                     log.info("🔗 联动规则触发成功, 引擎准备亲自下发指令. 规则: {}", rule.getDescription());
 
-                    // 🚀 【新增】立刻给前端大屏推送警告！
+                    /*// 🚀 【新增】立刻给前端大屏推送警告！
                     String warningMsg = String.format("【警告】大棚 %s 触发联动规则：%s，当前数据：%s",
                             greenhouseId, rule.getDescription(), sensorData.toJSONString());
-                    webSocketPushService.pushWarning(greenhouseId, warningMsg);
+                    webSocketPushService.pushWarning(greenhouseId, warningMsg);*/
                     JSONArray actions = JSON.parseArray(rule.getActionsData());
                     for (int i = 0; i < actions.size(); i++) {
                         JSONObject action = actions.getJSONObject(i);

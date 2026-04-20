@@ -20,9 +20,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
-
+import com.alibaba.fastjson2.JSONObject;
+import com.greenhouse.service.WebSocketPushService;
 @Service
 public class ThresholdRuleService {
+
+    // 💡 1. 注入 WebSocket 推送服务
+    @Autowired
+    private WebSocketPushService webSocketPushService;
 
     @Autowired
     private LimitRulesMapper limitRulesMapper;
@@ -139,5 +144,41 @@ public class ThresholdRuleService {
             return -1;
         }
         return right.compareTo(left);
+    }
+
+    public void checkAndPushAlarm(String greenhouseId, JSONObject sensorData) {
+        // 调用你写好的方法：获取该大棚所有启用的最新阈值规则
+        List<LimitRule> rules = listThresholdRules(greenhouseId);
+
+        for (LimitRule rule : rules) {
+            // 如果规则未启用，直接跳过
+            if (rule.getEnable() == null || !rule.getEnable()) continue;
+
+            String indicator = rule.getIndicator();
+            // 如果当前传感器没传这个指标，跳过
+            if (!sensorData.containsKey(indicator)) continue;
+
+            double actualValue = sensorData.getDoubleValue(indicator);
+            boolean isAlarm = false;
+            StringBuilder reason = new StringBuilder();
+
+            // 检查是否超出上限
+            if (rule.getMaxValue() != null && actualValue > rule.getMaxValue()) {
+                isAlarm = true;
+                reason.append("高于上限 ").append(rule.getMaxValue());
+            }
+            // 检查是否低于下限
+            else if (rule.getMinValue() != null && actualValue < rule.getMinValue()) {
+                isAlarm = true;
+                reason.append("低于下限 ").append(rule.getMinValue());
+            }
+
+            // 如果触发了告警，立刻通过 WebSocket 轰炸大屏
+            if (isAlarm) {
+                String warningMsg = String.format("【阈值告警】大棚 %s 的 %s 数据异常！当前值: %s (%s)",
+                        greenhouseId, indicator, actualValue, reason.toString());
+                webSocketPushService.pushWarning(greenhouseId, warningMsg);
+            }
+        }
     }
 }
