@@ -1,9 +1,13 @@
-package com.greenhouse.config; // 替换为你实际的包名
+package com.greenhouse.config; // 你的实际包名
 
 import com.alibaba.fastjson2.JSON;
-import com.greenhouse.common.result.Result;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.greenhouse.common.result.Result; // 替换为你的 Result 包名
+import com.greenhouse.entity.FaceInfo;
+import com.greenhouse.mapper.FaceInfoMapper;
 import com.greenhouse.util.JwtUtils;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
@@ -15,52 +19,62 @@ import javax.servlet.http.HttpServletResponse;
 @Component
 public class JwtInterceptor implements HandlerInterceptor {
 
+    // 💡 新增：把数据库 Mapper 注入给保安
+    @Autowired
+    private FaceInfoMapper faceInfoMapper;
+
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
-        // 1. 放行前端跨域时发起的 OPTIONS 预检请求
         if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
             return true;
         }
 
-        // 2. 从请求头 (Header) 中获取 token
-        // 前端通常会放在 header 的 "token" 字段，或者标准的 "Authorization" 字段里
         String token = request.getHeader("token");
         if (!StringUtils.hasText(token)) {
             String authHeader = request.getHeader("Authorization");
             if (StringUtils.hasText(authHeader) && authHeader.startsWith("Bearer ")) {
-                token = authHeader.substring(7); // 截掉 "Bearer " 前缀
+                token = authHeader.substring(7);
             }
         }
 
-        // 3. 如果没带 Token，直接打回
         if (!StringUtils.hasText(token)) {
-            log.warn("🚨 拦截到非法请求，未携带 Token: {}", request.getRequestURI());
             returnErrorResponse(response, "请求未携带Token，请先刷脸登录");
-            return false; // 返回 false 代表拦截，不让请求进入 Controller
-        }
-
-        // 4. 调用我们写好的 JwtUtils 校验 Token 的真伪和是否过期
-        String username = JwtUtils.verifyToken(token);
-        if (username == null) {
-            log.warn("🚨 拦截到非法请求，Token 无效或已过期: {}", request.getRequestURI());
-            returnErrorResponse(response, "Token无效或已过期，请重新刷脸登录");
             return false;
         }
 
-        // 5. 校验通过，放行！(还可以把解析出来的用户名塞进 request 里，方便后续业务使用)
+        // 1. 校验 Token 自身的合法性和是否过期
+        String username = JwtUtils.verifyToken(token);
+        if (username == null) {
+            returnErrorResponse(response, "Token无效或已过期，请重新登录");
+            return false;
+        }
+
+        // ==========================================
+        // 🚨 2. 核心防御：防止“已注销用户”拿着旧 Token 闯门
+        // ==========================================
+        String faceId = JwtUtils.getFaceId(token);
+        if (faceId != null) {
+            // 去 MySQL 里查一下，这个 faceId 到底还在不在？
+            LambdaQueryWrapper<FaceInfo> queryWrapper = new LambdaQueryWrapper<>();
+            queryWrapper.eq(FaceInfo::getFaceId, faceId);
+
+            // 如果查出来的数量是 0，说明这个人刚刚被管理员删除了（或者自己注销了）
+            if (faceInfoMapper.selectCount(queryWrapper) == 0) {
+                log.warn("🚨 拦截到废弃 Token：用户 [{}] 已被注销系统，但仍尝试访问", username);
+                returnErrorResponse(response, "您的账号已被注销或删除，Token已失效！");
+                return false;
+            }
+        }
+
+        // 3. 一切正常，放行
         request.setAttribute("currentUsername", username);
         return true;
     }
 
-    /**
-     * 辅助方法：给前端返回标准格式的 JSON 错误提示
-     */
     private void returnErrorResponse(HttpServletResponse response, String msg) throws Exception {
-        // 设置响应状态码为 401 Unauthorized (未授权)
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setContentType("application/json;charset=UTF-8");
-
-        // 使用项目中统一的 Result 返回结构
+        // 这里如果是你们自己封装的 R 或 Result，请自行替换
         Result<Object> errorResult = Result.error(401, msg);
         response.getWriter().write(JSON.toJSONString(errorResult));
     }

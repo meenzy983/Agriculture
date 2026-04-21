@@ -53,4 +53,16 @@ public class JwtUtils {
             return null;
         }
     }
+    /**
+     * 3. 解析 Token 中的 FaceId
+     */
+    public static String getFaceId(String token) {
+        try {
+            Algorithm algorithm = Algorithm.HMAC256(SECRET_KEY);
+            DecodedJWT jwt = JWT.require(algorithm).build().verify(token);
+            return jwt.getClaim("faceId").asString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
 }
