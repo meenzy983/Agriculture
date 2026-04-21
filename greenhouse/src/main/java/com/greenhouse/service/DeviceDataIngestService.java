@@ -47,17 +47,18 @@ public class DeviceDataIngestService {
         if (!StringUtils.hasText(deviceName) || !StringUtils.hasText(payload)) {
             return;
         }
-
+        // 💡 核心改动 2：动态反查大棚 ID (顺藤摸瓜)
+        // 直接调用你写好的 queryGreenhouseId 方法
+        String greenhouseId = deviceBindService.queryGreenhouseId(deviceName);
         // 1. 数据常规落库
         DeviceData deviceData = new DeviceData();
+        deviceData.setGreenhouseId(greenhouseId);
         deviceData.setDeviceName(deviceName);
         deviceData.setContent(payload);
         deviceData.setReceivedTime(LocalDateTime.now());
         deviceDataMapper.insert(deviceData);
 
-        // 💡 核心改动 2：动态反查大棚 ID (顺藤摸瓜)
-        // 直接调用你写好的 queryGreenhouseId 方法
-        String greenhouseId = deviceBindService.queryGreenhouseId(deviceName);
+
 
         // 💡 核心改动 3：增加安全拦截
         if (!StringUtils.hasText(greenhouseId)) {

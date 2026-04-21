@@ -12,6 +12,9 @@ public class DeviceData {
     @TableId
     private Long id;
 
+    @TableField("greenhouse_id")
+    private String greenhouseId;
+
     @TableField("device_name")
     private String deviceName;
 
