@@ -5,6 +5,7 @@ import cn.smartjavaai.common.cv.SmartImageFactory;
 import cn.smartjavaai.common.entity.DetectionInfo;
 import cn.smartjavaai.common.entity.DetectionResponse;
 import cn.smartjavaai.common.entity.R;
+import com.greenhouse.entity.FaceInfo; // ✅ 换成这个“真身” (注意换成你实际的包名)
 import cn.smartjavaai.common.entity.face.FaceSearchResult;
 import cn.smartjavaai.common.entity.face.LivenessResult;
 import cn.smartjavaai.common.enums.face.LivenessStatus;
@@ -14,7 +15,10 @@ import cn.smartjavaai.face.model.facedect.FaceDetModel;
 import cn.smartjavaai.face.model.facerec.FaceRecModel;
 import cn.smartjavaai.face.model.liveness.LivenessDetModel;
 import com.alibaba.fastjson.JSONObject;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.greenhouse.mapper.FaceInfoMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -36,7 +40,9 @@ public class FaceRecService {
     //@Autowired private FaceRecModel faceRecModel;
     private LivenessDetModel livenessDetModel;
 
-
+    // 💡 新增：注入 MySQL 数据库操作接口
+    @Autowired
+    private FaceInfoMapper faceInfoMapper;
 
     @Value("${face.det.model.path:E:/models/mtcnn}")
     private String detModelPath;
@@ -48,45 +54,7 @@ public class FaceRecService {
      * 项目启动时初始化识别模型和本地特征库
      */
 
-//    @PostConstruct
-//    public void initModel() {
-//        log.info("正在初始化人脸识别模型与 SQLite 特征库...");
-//        SmartImageFactory.setEngine(SmartImageFactory.Engine.OPENCV);
-//
-//        // 1. 初始化人脸检测模型 (这里使用均衡模型MTCNN)
-//        FaceDetConfig detConfig = new FaceDetConfig();
-//        detConfig.setModelEnum(FaceDetModelEnum.MTCNN);
-//        detConfig.setModelPath(detModelPath);
-//        detConfig.setConfidenceThreshold(0.5f);
-//        detConfig.setNmsThresh(FaceDetectConstant.NMS_THRESHOLD);
-//        FaceDetModel detModel = FaceDetModelFactory.getInstance().getModel(detConfig);
-//
-//        // 2. 初始化人脸识别模型
-//        FaceRecConfig recConfig = new FaceRecConfig();
-//        recConfig.setModelEnum(FaceRecModelEnum.INSIGHT_FACE_IRSE50_MODEL);
-//        recConfig.setModelPath(recModelPath);
-//        recConfig.setCropFace(true);
-//        recConfig.setAlign(true); // 开启对齐提升精度
-//        recConfig.setDevice(DeviceEnum.CPU);
-//        recConfig.setDetectModel(detModel);
-//
-//        // 3. 配置本地 SQLite 向量数据库 (避免了外部 Milvus 连接超时问题)
-//        SQLiteConfig sqliteConfig = new SQLiteConfig();
-//        sqliteConfig.setSimilarityType(SimilarityType.IP);
-//        recConfig.setVectorDBConfig(sqliteConfig);
-//
-//        this.faceRecModel = FaceRecModelFactory.getInstance().getModel(recConfig);
-//
-//        // 阻塞等待数据库加载完成
-//        while (!faceRecModel.isLoadFaceCompleted()) {
-//            try {
-//                Thread.sleep(100);
-//            } catch (InterruptedException e) {
-//                log.error("等待人脸库加载中断", e);
-//            }
-//        }
-//        log.info("人脸识别模型与特征库初始化完成！");
-//    }
+
     @PostConstruct
     public void initAiModels() {
         System.out.println("====== 开始加载 AI 模型 ======");
@@ -247,9 +215,26 @@ public class FaceRecService {
             R<String> registerR = faceRecModel.register(registerInfo, featureResult.getData());
 
             if (registerR.isSuccess()) {
-                return ok("注册成功！人员ID：" + registerR.getData());
-            } else {
-                return fail(Status.valueOf("注册失败入库异常：" + registerR.getMessage()));
+                String faceId = registerR.getData(); // 拿到 AI 给的身份码
+
+                // 💡 2. 核心新增：同步将业务信息存入你刚刚建好的 MySQL face_info 表
+                FaceInfo entity = new FaceInfo();
+                entity.setFaceId(faceId);
+                entity.setUsername(name);
+                // 把 float[] 特征数组转成 byte[] 存入 MySQL (作为业务备份)
+                // entity.setFeature(FaceUtils.floatArrayToByteArray(featureResult.getData()));
+
+                // 将 age 转为 Integer 存入 (注意判空和异常拦截)
+                try {
+                    if (age != null && !age.isEmpty()) {
+                        entity.setAge(Integer.parseInt(age));
+                    }
+                } catch (NumberFormatException ignored) {}
+                faceInfoMapper.insert(entity); // 用 MyBatis 插入 MySQL
+
+                return ok("注册成功！人员ID：" + faceId);
+            }else{
+                return fail(Status.valueOf("注册失败，底层 AI 入库异常：" + registerR.getMessage()));
             }
 
         } catch (Exception e) {
@@ -338,18 +323,26 @@ public class FaceRecService {
             }
 
             // ==========================================
-            // 🎉 登录成功：组装 Token 或返回用户信息
+            // 🎉 第五关 (新)：去 MySQL 查业务人员信息！
             // ==========================================
-            // 从注册时存入的 metadata 中解析出用户名
-            JSONObject metadata = JSONObject.parseObject(topMatch.getMetadata());
-            String username = metadata.getString("name");
+            // 拿着 AI 给的 faceId 去查 MySQL
+            LambdaQueryWrapper<FaceInfo> queryWrapper = new LambdaQueryWrapper<>();
+            queryWrapper.eq(FaceInfo::getFaceId, topMatch.getId());
+            FaceInfo user = faceInfoMapper.selectOne(queryWrapper);
+
+            if (user == null) {
+                log.error("严重异常：底层 AI 匹配成功 (faceId: {})，但 MySQL 中无此人！", topMatch.getId());
+                return R.fail(Status.valueOf("登录失败：底层特征库与业务数据库未对齐！"));
+            }
+
+            String username = user.getUsername();
 
             Map<String, Object> loginData = new HashMap<>();
             loginData.put("username", username);
             loginData.put("score", topMatch.getSimilarity());
             loginData.put("faceId", topMatch.getId());
-            // TODO: 在这里结合你自己的系统逻辑，生成 JWT Token 返回给前端
-            // 💡 调用咱们之前写好的 JwtUtils 工具类，为你颁发真正的令牌！
+
+            // 调用 JwtUtils 工具类颁发真正的令牌
             String realToken = com.greenhouse.util.JwtUtils.createToken(username, topMatch.getId());
             loginData.put("token", realToken);
 
