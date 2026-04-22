@@ -5,16 +5,10 @@ import com.alibaba.fastjson2.JSONObject;
 import com.greenhouse.entity.DeviceData;
 import com.greenhouse.mapper.DeviceDataMapper;
 import com.greenhouse.service.strategy.RuleExecutionEngine;
-// 💡 导入咱们写好的设备绑定服务 (请根据你的实际包路径确认是否一致)
 import com.greenhouse.service.greenhouse.DeviceBindService;
-import com.greenhouse.util.DeviceTopicUtil;
-import java.time.LocalDateTime;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-import org.springframework.util.StringUtils;
-
 import com.greenhouse.service.alarm.ThresholdRuleService;
 import com.greenhouse.util.DeviceTopicUtil;
+import com.greenhouse.websocket.SensorWebSocketHandler;
 import java.time.LocalDateTime;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -73,8 +67,10 @@ public class DeviceDataIngestService {
 
             log.info("📡 接收到设备 [{}] 的数据，该设备属于大棚 [{}]，准备唤醒规则引擎...", deviceName, greenhouseId);
 
-            // 💡 核心改动 2：兵分两路，互不干扰
+            // 通过原生 WebSocket 推送实时传感器数据
+            SensorWebSocketHandler.pushSensorData(greenhouseId, payload);
 
+            // 兵分两路，互不干扰
             // 第 1 路：触发纯数值告警检查 (查 limit_rules，推 WebSocket 给大屏)
             thresholdRuleService.checkAndPushAlarm(greenhouseId, sensorData);
 
