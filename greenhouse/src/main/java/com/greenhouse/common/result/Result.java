@@ -8,6 +8,14 @@ public class Result<T> {
     private String message;
     private T data;
 
+    public static <T> Result<T> success(T data) {
+        Result<T> r = new Result<>();
+        r.setCode(200);
+        r.setMessage("success");
+        r.setData(data);
+        return r;
+    }
+
     public static <T> Result<T> success(String message, T data) {
         Result<T> r = new Result<>();
         r.setCode(200);

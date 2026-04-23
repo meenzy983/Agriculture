@@ -18,7 +18,7 @@ public class FaceAuthController {
     @PostMapping("/register")
     public Map<String, Object> register(@RequestParam("file") MultipartFile file,
                                         @RequestParam("name") String name,
-                                        @RequestParam("age") String age) {
+                                        @RequestParam(value = "age", required = false) String age) {
         return faceRecService.registerFace(file, name, age);
     }
 

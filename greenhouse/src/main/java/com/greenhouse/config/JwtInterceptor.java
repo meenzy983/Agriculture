@@ -29,6 +29,20 @@ public class JwtInterceptor implements HandlerInterceptor {
             return true;
         }
 
+        // ==========================================
+        // 🛡️ 新增：特权 IP 白名单放行逻辑
+        // ==========================================
+        String clientIp = getIpAddress(request);
+        // 这里填入你想免密放行的 IP (比如你的硬件设备所在的 IP，或者本机 127.0.0.1)
+        String whiteListIp = "192.168.20.31";
+
+        if (whiteListIp.equals(clientIp) || "127.0.0.1".equals(clientIp) || "0:0:0:0:0:0:0:1".equals(clientIp)) {
+            log.info("🔓 拦截器放行：检测到白名单特权 IP [{}]，跳过 Token 校验", clientIp);
+            // 给白名单设备分配一个虚拟身份，防止后续业务逻辑中获取不到 currentUsername 报错
+            request.setAttribute("currentUsername", "WhiteList_Device");
+            return true; // 直接放行，后面的 Token 校验全都不执行了！
+        }
+
         String token = request.getHeader("token");
         if (!StringUtils.hasText(token)) {
             String authHeader = request.getHeader("Authorization");
@@ -77,5 +91,32 @@ public class JwtInterceptor implements HandlerInterceptor {
         // 这里如果是你们自己封装的 R 或 Result，请自行替换
         Result<Object> errorResult = Result.error(401, msg);
         response.getWriter().write(JSON.toJSONString(errorResult));
+    }
+    /**
+     * 💡 架构师级辅助方法：获取客户端真实 IP
+     * 防止系统部署在 Nginx 等反向代理后面时，获取到的全是服务器本地 IP
+     */
+    private String getIpAddress(HttpServletRequest request) {
+        String ip = request.getHeader("x-forwarded-for");
+        if (ip == null || ip.length() == 0 || "unknown".equalsIgnoreCase(ip)) {
+            ip = request.getHeader("Proxy-Client-IP");
+        }
+        if (ip == null || ip.length() == 0 || "unknown".equalsIgnoreCase(ip)) {
+            ip = request.getHeader("WL-Proxy-Client-IP");
+        }
+        if (ip == null || ip.length() == 0 || "unknown".equalsIgnoreCase(ip)) {
+            ip = request.getHeader("HTTP_CLIENT_IP");
+        }
+        if (ip == null || ip.length() == 0 || "unknown".equalsIgnoreCase(ip)) {
+            ip = request.getHeader("HTTP_X_FORWARDED_FOR");
+        }
+        if (ip == null || ip.length() == 0 || "unknown".equalsIgnoreCase(ip)) {
+            ip = request.getRemoteAddr();
+        }
+        // 如果是多级代理，取第一个 IP 为客户端真实 IP
+        if (ip != null && ip.indexOf(",") != -1) {
+            ip = ip.substring(0, ip.indexOf(",")).trim();
+        }
+        return ip;
     }
 }
