@@ -134,4 +134,8 @@ public class TtsService {
     public boolean isModelLoaded() {
         return modelLoaded;
     }
+
+    public int getSampleRate() {
+        return 22050;
+    }
 }

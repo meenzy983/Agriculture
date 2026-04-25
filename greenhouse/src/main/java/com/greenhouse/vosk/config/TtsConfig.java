@@ -29,7 +29,7 @@ public class TtsConfig {
     @Value("${vosk.tts.lib-path:}")
     private String libPath;
 
-    @Value("${vosk.tts.speaker-id:1}")
+    @Value("${vosk.tts.speaker-id:0}")
     private int speakerId;
 
     @Value("${vosk.tts.output-dir:./tts-output}")
@@ -38,32 +38,49 @@ public class TtsConfig {
     @Value("${vosk.tts.enabled:false}")
     private boolean enabled;
 
+    @Value("${vosk.tts.vocoder-path:}")
+    private String vocoderPath;
+
+    @Value("${vosk.tts.lexicon-path:}")
+    private String lexiconPath;
+
+    @Value("${vosk.tts.tokens-path:}")
+    private String tokensPath;
+
     @Bean
     public TtsModel ttsModel() {
         if (!enabled) {
-            log.info("TTS 功能已禁用 (vosk.tts.enabled=false)");
+            log.info("TTS 功能已禁用");
             return null;
         }
-        
-        log.info("初始化 TTS 模型...");
+
+        log.info("初始化 matcha-icefall-zh-baker TTS 模型...");
         try {
             if (!Paths.get(modelPath).toFile().exists()) {
                 log.error("TTS 模型目录不存在: {}", modelPath);
                 return null;
             }
-            
+
             TtsModelConfig modelConfig = new TtsModelConfig();
-            modelConfig.setModelEnum(TtsModelEnum.SHERPA_KOKORO);
+            modelConfig.setModelEnum(TtsModelEnum.SHERPA_MATCHA);
             modelConfig.setModelPath(modelPath);
             modelConfig.setModelName(modelName);
-            modelConfig.setLibPath(Path.of(libPath));
+            if (libPath != null && !libPath.isEmpty()) {
+                modelConfig.setLibPath(Path.of(libPath));
+            }
             modelConfig.setDevice(DeviceEnum.CPU);
-            modelConfig.putCustomParam("debug", false);
+            modelConfig.putCustomParam("modelType", "matcha");
+            modelConfig.putCustomParam("vocoder", vocoderPath);
+            modelConfig.putCustomParam("lexicon", lexiconPath);
+            modelConfig.putCustomParam("tokens", tokensPath);
             modelConfig.putCustomParam("numThreads", 4);
-            log.info("TTS 模型初始化成功");
-            return TtsModelFactory.getInstance().getModel(modelConfig);
+            modelConfig.putCustomParam("debug", false);
+
+            TtsModel model = TtsModelFactory.getInstance().getModel(modelConfig);
+            log.info("Matcha-TTS 模型加载成功 (speakerId={})", speakerId);
+            return model;
         } catch (Exception e) {
-            log.error("TTS 模型初始化失败: {}", e.getMessage());
+            log.error("TTS 模型初始化失败: {}", e.getMessage(), e);
             return null;
         }
     }

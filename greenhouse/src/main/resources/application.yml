@@ -60,16 +60,24 @@ vosk:
     tokens: E:/BaiduNetdiskDownload/voice/voice/sherpa-onnx-streaming-paraformer-bilingual-zh-en/tokens.txt
     num-threads: 4
     sample-rate: 16000
-  
+
   # 语音合成 (TTS)
+  # 语音合成 (TTS) - matcha-icefall-zh-baker
   tts:
     enabled: true
-    model-path: E:/BaiduNetdiskDownload/voice/voice/kokoro-multi-lang-v1_0
-    model-name: model.onnx
+    # 模型目录：下载解压 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/matcha-icefall-zh-baker.tar.bz2
+    model-path: E:/BaiduNetdiskDownload/voice/voice/matcha-icefall-zh-baker
+    model-name: model-steps-3.onnx
+    # vocoder：下载 https://github.com/k2-fsa/sherpa-onnx/releases/download/vocoder-models/vocos-22khz-univ.onnx
+    vocoder-path: E:/BaiduNetdiskDownload/voice/voice/matcha-icefall-zh-baker/vocos-22khz-univ.onnx
+    # lexicon、tokens 由框架从 model-path 读取，此处可留空或显式指定
+    lexicon-path: E:/BaiduNetdiskDownload/voice/voice/matcha-icefall-zh-baker/lexicon.txt
+    tokens-path: E:/BaiduNetdiskDownload/voice/voice/matcha-icefall-zh-baker/tokens.txt
     lib-path: E:/BaiduNetdiskDownload/voice/voice/sherpa-onnx-v1.12.14-win-x64-jni
-    speaker-id: 1
-    output-dir: E:/BaiduNetdiskDownload/voice/voice/TtsOutput
-  
+    num-threads: 4
+    speaker-id: 0
+    output-dir: D:/TtsOutput
+
   # 唤醒词检测
   wakeword:
     enabled: true

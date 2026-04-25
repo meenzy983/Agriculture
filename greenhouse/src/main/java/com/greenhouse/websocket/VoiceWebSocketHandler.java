@@ -393,8 +393,8 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
                         sendText(session, "tts_play", Map.of("playing", true, "size", audio.length));
                         log.info("TTS合成完成，已发送音频: {} bytes", audio.length);
 
-                        // PCM 16-bit mono 16kHz: 每秒 32000 字节，等音频播完再解除 speaking
-                        long playDurationMs = (audio.length * 1000L) / 32000L;
+                        // PCM 16-bit mono 22kHz: 每秒 44100 字节 (22050 * 2)
+                        long playDurationMs = (audio.length * 1000L) / (ttsService.getSampleRate() * 2L);
                         timerScheduler.schedule(() -> {
                             if (isSpeaking.compareAndSet(true, false)) {
                                 if (isAwakened.get()) {
