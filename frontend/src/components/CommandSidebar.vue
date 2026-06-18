@@ -53,7 +53,7 @@ const navItems = [
 
 function logout() {
   localStorage.clear();
-  router.push('/login');
+  window.location.href = '/login';
 }
 
 onMounted(() => {

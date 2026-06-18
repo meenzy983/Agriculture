@@ -48,7 +48,8 @@
           <video ref="videoRef" autoplay playsinline muted></video>
           <canvas ref="canvasRef" style="display:none"></canvas>
           <div class="cam-frame"></div>
-          <span v-if="!cameraReady" class="cam-hint">[ 点击启用摄像头 ]</span>
+          <span v-if="cameraError" class="cam-hint err">[ 摄像头不可用 ]</span>
+          <span v-else-if="!cameraReady" class="cam-hint">[ 点击启用摄像头 ]</span>
         </div>
         <label class="btn-file">📁 上传照片<input type="file" accept="image/*" @change="onFileSelect" hidden /></label>
       </div>
@@ -131,8 +132,17 @@ async function confirmCaptcha() {
   }
 }
 
+const cameraError = ref(false);
 async function initCamera() {
-  try { videoStream = await navigator.mediaDevices.getUserMedia({ video: true }); if (videoRef.value) { videoRef.value.srcObject = videoStream; cameraReady.value = true; } } catch (e) {}
+  try {
+    videoStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' } });
+    if (videoRef.value) { videoRef.value.srcObject = videoStream; cameraReady.value = true; cameraError.value = false; }
+  } catch (e) {
+    cameraError.value = true;
+    if (e.name === 'NotAllowedError') showMessage('摄像头权限被拒绝，请在浏览器设置中允许', 'error');
+    else if (e.name === 'NotFoundError') showMessage('未检测到摄像头设备', 'error');
+    else showMessage('摄像头不可用：' + (e.message || '未知错误'), 'error');
+  }
 }
 function stopCamera() { if (videoStream) { videoStream.getTracks().forEach(t => t.stop()); videoStream = null; } }
 function capturePhoto() {
@@ -208,7 +218,7 @@ async function doRegisterSubmit() {
     const vr = await verifyCode(email, code);
     if (vr.code !== 200 && !vr.success) { showMessage(vr.message || '验证码错误', 'error'); return; }
     const res = await registerAccount(username, email, password, username, captchaId.value, captchaInput.value.trim());
-    if (res.success) { regForm.value = { username: '', email: '', code: '', password: '', confirmPassword: '' }; mode.value = 'account'; loginForm.value.username = username; showMessage('注册成功', 'success'); }
+    if (res.success) { regForm.value = { username: '', email: '', code: '', password: '', confirmPassword: '' }; mode.value = 'account'; loginForm.value.username = username; if (countdownTimer) { clearInterval(countdownTimer); codeCountdown.value = 0; } showMessage('注册成功', 'success'); }
     else showMessage(res.message || '注册失败', 'error');
   } catch (e) { showMessage(e.message || '注册失败', 'error'); }
   finally { loading.value = false; }
@@ -272,6 +282,7 @@ h1 { font-family:var(--font-mono); font-size:1.5rem; font-weight:800; letter-spa
 .cam-frame::before { top:-1px; left:-1px; border-top:2px solid; border-left:2px solid; }
 .cam-frame::after { bottom:-1px; right:-1px; border-bottom:2px solid; border-right:2px solid; }
 .cam-hint { position:absolute; color:var(--text-muted); font-family:var(--font-mono); font-size:.8rem; }
+.cam-hint.err { color:var(--red); }
 .btn-file { display:block; text-align:center; padding:11px; border:1px dashed var(--border-strong); border-radius:var(--radius-sm); cursor:pointer; color:var(--text-dim); font-size:.85rem; font-family:var(--font-mono); transition:all .15s; }
 .btn-file:hover { border-color:var(--cyan); color:var(--cyan); }
 .msg { margin-top:16px; padding:11px 14px; border-radius:var(--radius-sm); font-size:.82rem; text-align:center; font-family:var(--font-mono); }

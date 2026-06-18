@@ -55,7 +55,7 @@ const navItems = [
   { path: '/linkage-log', icon: '📜', label: '联动日志' },
   { path: '/profile', icon: '👤', label: '个人资料' },
 ];
-function logout() { localStorage.clear(); router.push('/login'); }
+function logout() { localStorage.clear(); window.location.href = '/login'; }
 function tick() { clock.value = new Date().toLocaleTimeString('zh-CN', { hour12: false }); }
 onMounted(() => {
   username.value = localStorage.getItem('username') || '用户';

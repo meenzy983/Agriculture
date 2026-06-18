@@ -37,7 +37,11 @@ async function save() {
     if (form.value.nickname) body.nickname = form.value.nickname;
     if (form.value.newPassword) { body.oldPassword = form.value.oldPassword; body.newPassword = form.value.newPassword; }
     const res = await updateProfile(body);
-    if (res.success) { msg.value = '修改成功'; msgT.value = 'ok'; form.value = { nickname: '', oldPassword: '', newPassword: '' }; }
+    if (res.success) {
+      msg.value = '修改成功'; msgT.value = 'ok';
+      if (form.value.nickname) { localStorage.setItem('username', form.value.nickname); username.value = form.value.nickname; }
+      form.value = { nickname: '', oldPassword: '', newPassword: '' };
+    }
     else { msg.value = res.message; msgT.value = 'err'; }
   } catch (e) { msg.value = e.message || '修改失败'; msgT.value = 'err'; }
   setTimeout(() => msg.value = '', 3000);
