@@ -62,6 +62,17 @@
 
 ## 三、快速启动
 
+> **注意：AI 模型文件（`models/`）不在 Git 仓库中**，因为部分模型超过 GitHub 100MB 限制。
+> 你需要从原始来源获取模型文件，放置到 `models/` 目录下，目录结构如下：
+> ```
+> models/
+> ├── asr/          # 语音识别模型 (encoder/decoder.onnx, tokens.txt)
+> ├── tts/          # 语音合成模型 (tts-models/, vocoder/, lib/)
+> ├── wakeword/     # 唤醒词模型 (encoder/decoder/joiner.onnx, tokens.txt, keywords.txt)
+> └── face/         # 人脸识别模型 (mtcnn/, insightface/, liveness/)
+> ```
+> 模型文件可以从项目原始来源或备份中获取。没有模型文件时，AI 语音和人脸功能不可用，但系统其他功能正常运行。
+
 ```bash
 cd Agriculture-improved
 
