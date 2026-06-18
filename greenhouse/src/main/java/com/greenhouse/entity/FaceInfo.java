@@ -17,6 +17,9 @@ public class FaceInfo {
     /** AI引擎生成的人脸唯一标识 */
     private String faceId;
 
+    /** 用户ID */
+    private Long userId;
+
     /** 用户姓名/账号 */
     private String username;
 

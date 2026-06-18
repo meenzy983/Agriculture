@@ -1,0 +1,80 @@
+{
+  "title": "智慧大棚监控",
+  "uid": "greenhouse-overview",
+  "panels": [
+    {
+      "title": "HTTP 请求速率",
+      "type": "graph",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "rate(http_server_requests_seconds_count[1m])",
+          "legendFormat": "{{method}} {{status}}"
+        }
+      ]
+    },
+    {
+      "title": "JVM 内存使用",
+      "type": "graph",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "jvm_memory_used_bytes{area=\"heap\"}",
+          "legendFormat": "Heap Used"
+        },
+        {
+          "expr": "jvm_memory_max_bytes{area=\"heap\"}",
+          "legendFormat": "Heap Max"
+        }
+      ]
+    },
+    {
+      "title": "传感器数据入库速率",
+      "type": "graph",
+      "gridPos": {"x": 0, "y": 8, "w": 8, "h": 6},
+      "targets": [
+        {
+          "expr": "rate(sensor_data_ingested_total[1m])",
+          "legendFormat": "records/s"
+        }
+      ]
+    },
+    {
+      "title": "告警检查速率",
+      "type": "graph",
+      "gridPos": {"x": 8, "y": 8, "w": 8, "h": 6},
+      "targets": [
+        {
+          "expr": "rate(alarm_checks_total[1m])",
+          "legendFormat": "checks/s"
+        },
+        {
+          "expr": "rate(alarm_triggered_total[1m])",
+          "legendFormat": "triggered/s"
+        }
+      ]
+    },
+    {
+      "title": "登录尝试",
+      "type": "graph",
+      "gridPos": {"x": 16, "y": 8, "w": 8, "h": 6},
+      "targets": [
+        {
+          "expr": "rate(login_attempts_total[5m])",
+          "legendFormat": "attempts/s"
+        }
+      ]
+    },
+    {
+      "title": "应用健康状态",
+      "type": "stat",
+      "gridPos": {"x": 0, "y": 14, "w": 6, "h": 4},
+      "targets": [
+        {
+          "expr": "up{job=\"spring-boot\"}",
+          "legendFormat": "Status"
+        }
+      ]
+    }
+  ]
+}

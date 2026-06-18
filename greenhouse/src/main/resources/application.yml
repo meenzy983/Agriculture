@@ -2,88 +2,130 @@ server:
   port: 8080
   ssl:
     enabled: true
-    # 证书文件路径，classpath: 表示在 resources 目录下
-    key-store: classpath:greenhouse.p12
-    # 刚才设置的密码
-    key-store-password: 114514
-    # 证书类型
+    key-store: file:/app/certs/greenhouse.p12
+    key-store-password: ${KEYSTORE_PASSWORD:change_me}
     key-store-type: PKCS12
-    # 刚才设置的别名
     key-alias: greenhouse
 
-
 spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
   datasource:
-    url: "jdbc:mysql://192.168.20.31:3306/greenhouse_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai"
-    username: root
-    password: 114514
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://127.0.0.1:3306/greenhouse_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai}
+    username: ${SPRING_DATASOURCE_USERNAME:root}
+    password: ${SPRING_DATASOURCE_PASSWORD:change_me}
     driver-class-name: com.mysql.cj.jdbc.Driver
-
-    application:
-      name: vosk-speech
-    output:
-      ansi:
-        enabled: always
-
+  application:
+    name: greenhouse
+  output:
+    ansi:
+      enabled: always
+  mail:
+    host: ${MAIL_HOST:smtp.qq.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
 
 mqtt:
-  broker-url: tcp://192.168.20.31:1883
+  broker-url: ${MQTT_BROKER_URL:tcp://127.0.0.1:1883}
+  username: ${MQTT_USERNAME:}
+  password: ${MQTT_PASSWORD:}
   client-id: backend-${random.value}
   topics:
-    data: +/data
-    control: device/command
+    data: +/+/data
+    control: +/command
 
-
-# MyBatis-Plus 配置（可选，但推荐加上，方便控制台看 SQL）
 mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
 
 logging:
   level:
     root: INFO
-    com.greenhouse: DEBUG
+    com.greenhouse: INFO
   pattern:
     console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
 
 agent:
-  base-url: http://192.168.20.31:3001
+  base-url: ${AGENT_BASE_URL:http://127.0.0.1:3001}
+  app-id: ${AGENT_APP_ID:}
+  api-key: ${AGENT_API_KEY:}
 
-# Vosk 语音服务配置
+cors:
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:https://localhost:8090,https://127.0.0.1:8090}
+
+# Actuator 健康检查和指标
+management:
+  server:
+    port: 8088
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+    tags:
+      application: greenhouse
+
 vosk:
-  # 语音识别 (ASR)
   asr:
-    enabled: true
-    encoder: E:/BaiduNetdiskDownload/voice/voice/sherpa-onnx-streaming-paraformer-bilingual-zh-en/encoder.onnx
-    decoder: E:/BaiduNetdiskDownload/voice/voice/sherpa-onnx-streaming-paraformer-bilingual-zh-en/decoder.onnx
-    tokens: E:/BaiduNetdiskDownload/voice/voice/sherpa-onnx-streaming-paraformer-bilingual-zh-en/tokens.txt
+    enabled: ${VOSK_ASR_ENABLED:false}
+    encoder: ${VOSK_ASR_ENCODER:/models/asr/encoder.onnx}
+    decoder: ${VOSK_ASR_DECODER:/models/asr/decoder.onnx}
+    tokens: ${VOSK_ASR_TOKENS:/models/asr/tokens.txt}
     num-threads: 4
     sample-rate: 16000
 
-  # 语音合成 (TTS)
-  # 语音合成 (TTS) - matcha-icefall-zh-baker
   tts:
-    enabled: true
-    # 模型目录：下载解压 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/matcha-icefall-zh-baker.tar.bz2
-    model-path: E:/BaiduNetdiskDownload/voice/voice/matcha-icefall-zh-baker
+    enabled: ${VOSK_TTS_ENABLED:false}
+    model-path: ${VOSK_TTS_MODEL_PATH:/models/tts/tts-models}
     model-name: model-steps-3.onnx
-    # vocoder：下载 https://github.com/k2-fsa/sherpa-onnx/releases/download/vocoder-models/vocos-22khz-univ.onnx
-    vocoder-path: E:/BaiduNetdiskDownload/voice/voice/matcha-icefall-zh-baker/vocos-22khz-univ.onnx
-    # lexicon、tokens 由框架从 model-path 读取，此处可留空或显式指定
-    lexicon-path: E:/BaiduNetdiskDownload/voice/voice/matcha-icefall-zh-baker/lexicon.txt
-    tokens-path: E:/BaiduNetdiskDownload/voice/voice/matcha-icefall-zh-baker/tokens.txt
-    lib-path: E:/BaiduNetdiskDownload/voice/voice/sherpa-onnx-v1.12.14-win-x64-jni
+    vocoder-path: ${VOSK_TTS_VOCODER_PATH:/models/tts/vocoder/vocos-22khz-univ.onnx}
+    lexicon-path: ${VOSK_TTS_LEXICON_PATH:/models/tts/tts-models/lexicon.txt}
+    tokens-path: ${VOSK_TTS_TOKENS_PATH:/models/tts/tts-models/tokens.txt}
+    lib-path: ${VOSK_TTS_LIB_PATH:/models/tts/tts-models}
     num-threads: 4
     speaker-id: 0
-    output-dir: D:/TtsOutput
+    output-dir: ${VOSK_TTS_OUTPUT_DIR:/tmp/tts-output}
 
-  # 唤醒词检测
   wakeword:
-    enabled: true
-    encoder: E:/BaiduNetdiskDownload/voice/voice/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01/encoder-epoch-12-avg-2-chunk-16-left-64.onnx
-    decoder: E:/BaiduNetdiskDownload/voice/voice/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01/decoder-epoch-12-avg-2-chunk-16-left-64.onnx
-    joiner: E:/BaiduNetdiskDownload/voice/voice/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01/joiner-epoch-12-avg-2-chunk-16-left-64.onnx
-    tokens: E:/BaiduNetdiskDownload/voice/voice/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01/tokens.txt
-    keywords: E:/BaiduNetdiskDownload/voice/voice/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01/keywords.txt
+    enabled: ${VOSK_WAKEWORD_ENABLED:false}
+    encoder: ${VOSK_WAKEWORD_ENCODER:/models/wakeword/encoder-epoch-12-avg-2-chunk-16-left-64.onnx}
+    decoder: ${VOSK_WAKEWORD_DECODER:/models/wakeword/decoder-epoch-12-avg-2-chunk-16-left-64.onnx}
+    joiner: ${VOSK_WAKEWORD_JOINER:/models/wakeword/joiner-epoch-12-avg-2-chunk-16-left-64.onnx}
+    tokens: ${VOSK_WAKEWORD_TOKENS:/models/wakeword/tokens.txt}
+    keywords: ${VOSK_WAKEWORD_KEYWORDS:/models/wakeword/keywords.txt}
     num-threads: 1
+
+# 算术验证码（自托管，零成本）
+captcha:
+  enabled: ${CAPTCHA_ENABLED:true}
+
+# SpringDoc OpenAPI (Swagger UI)
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: alpha
+
+# TimescaleDB 时序数据源（HikariCP 属性名：jdbc-url, username, password, driver-class-name）
+tsdb:
+  jdbc-url: ${TSDB_URL:jdbc:postgresql://127.0.0.1:5433/greenhouse_ts}
+  username: ${TSDB_USER:greenhouse}
+  password: ${TSDB_PASSWORD:change_me}
+  driver-class-name: org.postgresql.Driver

@@ -1,0 +1,54 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:greenhouse_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=false
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:test-schema.sql
+
+# 禁用外部依赖
+vosk:
+  asr:
+    enabled: false
+  tts:
+    enabled: false
+  wakeword:
+    enabled: false
+
+face:
+  det.model.path: /tmp/test-models
+  rec.model.path: /tmp/test-models
+  liveness.model.path: /tmp/test-models
+
+mqtt:
+  broker-url: tcp://localhost:11883
+
+agent:
+  base-url: http://localhost:9999
+
+# 测试用 CORS
+cors:
+  allowed-origins: "https://localhost:8090"
+
+# Actuator 全部暴露
+management:
+  endpoints:
+    web:
+      exposure:
+        include: "*"
+
+# 日志：测试时显示 SQL
+logging:
+  level:
+    com.greenhouse: DEBUG
+
+# 禁用速率限制（测试不需要）
+rate-limit:
+  enabled: false
+
+# 禁用邮箱验证码（测试不需要）
+auth:
+  require-email-verification: false

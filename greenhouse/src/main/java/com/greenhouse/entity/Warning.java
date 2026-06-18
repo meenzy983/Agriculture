@@ -17,4 +17,6 @@ public class Warning {
 
     private String content;
     private LocalDateTime time;
+    private String status;         // active / acknowledged / resolved
+    private LocalDateTime resolvedTime;
 }

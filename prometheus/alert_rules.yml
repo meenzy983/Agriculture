@@ -1,0 +1,38 @@
+groups:
+  - name: greenhouse
+    rules:
+      - alert: ServiceDown
+        expr: up{job="spring-boot"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Spring Boot 应用已下线"
+          description: "应用 {{ $labels.instance }} 已超过 1 分钟不可达"
+
+      - alert: HighErrorRate
+        expr: rate(http_server_requests_seconds_count{status=~"5.."}[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HTTP 5xx 错误率过高"
+          description: "5xx 错误率: {{ $value | humanize }}/s"
+
+      - alert: HighJvmMemoryUsage
+        expr: jvm_memory_used_bytes{area="heap"} / jvm_memory_max_bytes{area="heap"} > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "JVM 堆内存使用率超过 90%"
+          description: "当前堆内存使用率: {{ $value | humanizePercentage }}"
+
+      - alert: HighLoginFailureRate
+        expr: rate(login_attempts_total[15m]) > 5
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "登录失败率异常"
+          description: "过去 15 分钟登录失败率: {{ $value | humanize }}/s，可能存在暴力破解"

@@ -1,0 +1,71 @@
+package com.greenhouse.auth;
+
+import com.greenhouse.common.util.JwtUtils;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import com.greenhouse.auth.FaceRecService;
+
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/face")
+@Tag(name = "人脸识别", description = "人脸识别登录、注册接口（无需Token）")
+public class FaceAuthController {
+
+    @Autowired
+    private FaceRecService faceRecService;
+
+    private static final long MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+    private static final String[] ALLOWED_CONTENT_TYPES = {
+        "image/jpeg", "image/png", "image/bmp", "image/webp"
+    };
+
+    private boolean isValidImage(MultipartFile file) {
+        if (file == null || file.isEmpty()) return false;
+        if (file.getSize() > MAX_FILE_SIZE) return false;
+        String contentType = file.getContentType();
+        if (contentType == null) return false;
+        for (String allowed : ALLOWED_CONTENT_TYPES) {
+            if (allowed.equals(contentType)) return true;
+        }
+        return false;
+    }
+
+    @PostMapping("/register")
+    @Operation(summary = "人脸注册", description = "上传人脸照片进行注册，支持JPG/PNG/BMP/WebP格式，最大10MB")
+    public Map<String, Object> register(
+            @Parameter(description = "人脸照片", required = true) @RequestParam("file") MultipartFile file,
+            @Parameter(description = "姓名", required = true) @RequestParam("name") String name,
+            @Parameter(description = "年龄") @RequestParam(value = "age", required = false) String age) {
+        if (!isValidImage(file)) {
+            return Map.of("code", 400, "message", "无效的图片文件：仅支持 JPG/PNG/BMP/WebP，且文件不超过10MB");
+        }
+        return faceRecService.registerFace(file, name, age);
+    }
+
+    @PostMapping("/login")
+    @Operation(summary = "人脸识别登录", description = "通过人脸照片进行身份验证登录")
+    public Map<String, Object> login(
+            @Parameter(description = "人脸照片", required = true) @RequestParam("file") MultipartFile file) {
+        if (!isValidImage(file)) {
+            return Map.of("code", 400, "message", "无效的图片文件：仅支持 JPG/PNG/BMP/WebP，且文件不超过10MB");
+        }
+        return faceRecService.loginByFace(file);
+    }
+
+    @PostMapping("/remove")
+    @Operation(summary = "删除人脸记录", description = "删除指定的人脸注册记录")
+    public Map<String, Object> removeFace(
+            @Parameter(description = "人脸记录ID", required = true) @RequestParam("faceId") String faceId,
+            @Parameter(description = "JWT Token") @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        Long currentUserId = null;
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            currentUserId = JwtUtils.getUserId(authHeader.substring(7));
+        }
+        return faceRecService.removeFace(faceId, currentUserId);
+    }
+}

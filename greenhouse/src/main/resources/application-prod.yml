@@ -1,0 +1,16 @@
+# ============================================================
+# Production Profile Configuration
+# ============================================================
+
+# Disable Swagger/OpenAPI in production
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+# Tighten logging in production
+logging:
+  level:
+    root: WARN
+    com.greenhouse: INFO

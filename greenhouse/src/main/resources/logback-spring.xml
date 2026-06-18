@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <!-- ================================================================
+         dev / default profile: human-readable console output
+         ================================================================ -->
+    <springProfile name="!prod">
+        <include resource="org/springframework/boot/logging/logback/base.xml"/>
+        <logger name="com.greenhouse" level="DEBUG"/>
+    </springProfile>
+
+    <!-- ================================================================
+         prod profile: structured JSON output for log aggregation
+         ================================================================ -->
+    <springProfile name="prod">
+        <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">
+            <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+                <includeMdcKeyName>traceId</includeMdcKeyName>
+                <includeMdcKeyName>spanId</includeMdcKeyName>
+                <includeMdcKeyName>userId</includeMdcKeyName>
+                <fieldNames>
+                    <timestamp>timestamp</timestamp>
+                    <message>message</message>
+                    <logger>logger</logger>
+                    <thread>thread</thread>
+                    <level>level</level>
+                </fieldNames>
+                <customFields>{"application":"greenhouse"}</customFields>
+            </encoder>
+        </appender>
+
+        <root level="WARN">
+            <appender-ref ref="JSON"/>
+        </root>
+        <logger name="com.greenhouse" level="INFO"/>
+    </springProfile>
+</configuration>

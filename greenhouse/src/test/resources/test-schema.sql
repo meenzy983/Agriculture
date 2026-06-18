@@ -1,0 +1,108 @@
+CREATE TABLE IF NOT EXISTS sys_user (
+  id BIGINT AUTO_INCREMENT,
+  username VARCHAR(50) NOT NULL,
+  email VARCHAR(100) NOT NULL,
+  password VARCHAR(255) NOT NULL,
+  nickname VARCHAR(50) DEFAULT NULL,
+  role VARCHAR(20) DEFAULT 'user',
+  is_active TINYINT DEFAULT 1,
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_username (username),
+  UNIQUE KEY uk_email (email)
+);
+
+CREATE TABLE IF NOT EXISTS device_bind (
+  device_id VARCHAR(128) NOT NULL,
+  greenhouse_id VARCHAR(64) NOT NULL,
+  device_type VARCHAR(32) NOT NULL,
+  name VARCHAR(128) NOT NULL,
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (device_id)
+);
+
+CREATE TABLE IF NOT EXISTS device_data (
+  id BIGINT AUTO_INCREMENT,
+  greenhouse_id VARCHAR(64) NOT NULL DEFAULT '',
+  device_name VARCHAR(64) DEFAULT NULL,
+  content JSON NULL,
+  received_time TIMESTAMP DEFAULT NULL,
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS limit_rules (
+  rule_id VARCHAR(64) NOT NULL,
+  greenhouse_id VARCHAR(64) NOT NULL,
+  indicator VARCHAR(32) NOT NULL,
+  min_value DECIMAL(10,2) DEFAULT NULL,
+  max_value DECIMAL(10,2) DEFAULT NULL,
+  enable TINYINT NOT NULL DEFAULT 1,
+  update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (rule_id)
+);
+
+CREATE TABLE IF NOT EXISTS link_rules (
+  linkage_id VARCHAR(64) NOT NULL,
+  greenhouse_id VARCHAR(64) NOT NULL,
+  condition_data JSON NOT NULL,
+  actions_data JSON NOT NULL,
+  enable TINYINT NOT NULL DEFAULT 1,
+  description VARCHAR(255) DEFAULT NULL,
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (linkage_id)
+);
+
+CREATE TABLE IF NOT EXISTS link_log (
+  log_id VARCHAR(64) NOT NULL,
+  linkage_id VARCHAR(64) DEFAULT NULL,
+  greenhouse_id VARCHAR(64) NOT NULL,
+  trigger_time TIMESTAMP NOT NULL,
+  trigger_conditions VARCHAR(512) DEFAULT NULL,
+  exec_action VARCHAR(255) DEFAULT NULL,
+  status VARCHAR(32) NOT NULL,
+  error_msg TEXT DEFAULT NULL,
+  PRIMARY KEY (log_id)
+);
+
+CREATE TABLE IF NOT EXISTS timer_rules (
+  timer_id VARCHAR(64) NOT NULL,
+  greenhouse_id VARCHAR(64) NOT NULL,
+  device VARCHAR(64) NOT NULL,
+  action TINYINT NOT NULL,
+  execute_time VARCHAR(128) NOT NULL,
+  enable TINYINT NOT NULL DEFAULT 1,
+  description VARCHAR(255) DEFAULT NULL,
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (timer_id)
+);
+
+CREATE TABLE IF NOT EXISTS warning (
+  id BIGINT AUTO_INCREMENT,
+  time TIMESTAMP DEFAULT NULL,
+  device_name VARCHAR(64) DEFAULT NULL,
+  content TEXT DEFAULT NULL,
+  status VARCHAR(32) DEFAULT 'active',
+  resolved_time TIMESTAMP DEFAULT NULL,
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS greenhouse (
+  id BIGINT AUTO_INCREMENT,
+  greenhouse_id VARCHAR(64) NOT NULL,
+  name VARCHAR(128) DEFAULT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_greenhouse_id (greenhouse_id)
+);
+
+CREATE TABLE IF NOT EXISTS face_info (
+  id BIGINT AUTO_INCREMENT,
+  face_id VARCHAR(64) NOT NULL,
+  username VARCHAR(50) NOT NULL,
+  user_id BIGINT DEFAULT NULL,
+  age INT DEFAULT NULL,
+  feature BLOB NULL,
+  create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_face_id (face_id)
+);
