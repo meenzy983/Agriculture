@@ -35,9 +35,8 @@ public class UserAuthService {
     @Value("${captcha.enabled:true}")
     private boolean captchaEnabled;
 
-    // 登录失败计数（按用户名），超过阈值才需要验证码
+    // 登录失败计数（按用户名）
     private final ConcurrentHashMap<String, Integer> loginFailCount = new ConcurrentHashMap<>();
-    private static final int CAPTCHA_THRESHOLD = 2; // 前2次不需要验证码
 
     @Value("${mail.username:}")
     private String mailFrom;
@@ -184,10 +183,8 @@ public class UserAuthService {
     }
 
     public Map<String, Object> login(String username, String password, String captchaId, String captchaAnswer) {
-        // 0. 人机验证：前2次失败不需要，第3次起强制
-        int fails = loginFailCount.getOrDefault(username, 0);
-        boolean needCaptcha = fails >= CAPTCHA_THRESHOLD;
-        if (captchaEnabled && needCaptcha && !captchaService.verify(captchaId, captchaAnswer)) {
+        // 0. 人机验证：始终校验
+        if (captchaEnabled && !captchaService.verify(captchaId, captchaAnswer)) {
             return Map.of("success", false, "message", "验证码错误或已过期");
         }
 
@@ -205,8 +202,7 @@ public class UserAuthService {
 
         if (user == null) {
             recordFailure(username, attempt);
-            return Map.of("success", false, "message", "用户不存在",
-                    "needCaptcha", loginFailCount.getOrDefault(username, 0) >= CAPTCHA_THRESHOLD);
+            return Map.of("success", false, "message", "用户不存在");
         }
         if (user.getIsActive() != 1) {
             return Map.of("success", false, "message", "账号已被禁用");
@@ -219,8 +215,7 @@ public class UserAuthService {
             } else {
                 msg = "密码错误，剩余尝试次数: " + (MAX_LOGIN_ATTEMPTS - attempt.failCount);
             }
-            return Map.of("success", false, "message", msg,
-                    "needCaptcha", loginFailCount.getOrDefault(username, 0) >= CAPTCHA_THRESHOLD);
+            return Map.of("success", false, "message", msg);
         }
 
         // 登录成功，清除失败记录
