@@ -13,7 +13,7 @@
     </section>
 
     <section class="control-board">
-      <article v-for="d in devices" :key="d.key" class="control-tile" :class="{ active: d.on, busy: loading === d.key }">
+      <article v-for="d in devices" :key="d.key" class="control-tile" :class="{ active: d.on, busy: pendingOperations.has(d.key) }">
         <div class="tile-top">
           <span class="device-code">{{ d.key.toUpperCase() }}</span>
           <span class="state-light" :class="{ on: d.on }"></span>
@@ -25,8 +25,8 @@
             <p>{{ d.on ? '设备正在执行现场任务' : '设备当前处于待命状态' }}</p>
           </div>
         </div>
-        <button class="throw-switch" :class="{ on: d.on }" @click="toggle(d)" :disabled="loading === d.key">
-          <span>{{ loading === d.key ? '执行中' : (d.on ? '关闭回路' : '启动回路') }}</span>
+        <button class="throw-switch" :class="{ on: d.on }" @click="toggle(d)" :disabled="pendingOperations.has(d.key)">
+          <span>{{ pendingOperations.has(d.key) ? '执行中' : (d.on ? '关闭回路' : '启动回路') }}</span>
           <b>{{ d.on ? 'ON' : 'OFF' }}</b>
         </button>
       </article>
@@ -55,7 +55,7 @@
         <div class="dev-status-ring" :class="{ on: d.on }"><div class="dev-icon">{{ d.icon }}</div></div>
         <div class="dev-name">{{ d.name }}</div>
         <div class="dev-st" :class="{ on: d.on }">{{ d.on ? '◉ 运行中' : '○ 已停止' }}</div>
-        <button class="dev-btn" :class="d.on ? 'btn-stop' : 'btn-start'" @click="toggle(d)" :disabled="loading === d.key">{{ loading === d.key ? '···' : (d.on ? '◼ 关闭' : '▶ 开启') }}</button>
+        <button class="dev-btn" :class="d.on ? 'btn-stop' : 'btn-start'" @click="toggle(d)" :disabled="pendingOperations.has(d.key)">{{ pendingOperations.has(d.key) ? '···' : (d.on ? '◼ 关闭' : '▶ 开启') }}</button>
       </div>
     </div>
     <div v-if="msg" :class="['nx-msg', msgT === 'ok' ? 'ok' : 'err', 'msg-float']">{{ msg }}</div>
@@ -69,11 +69,14 @@ import { useGreenhouse } from '../composables/useGreenhouse.js';
 import { useUiMode } from '../composables/useUiMode';
 import { sensorWS, normalizeData } from '../utils/websocket.js';
 
-const { greenhouses, currentGreenhouseId } = useGreenhouse();
+const { greenhouses, currentGreenhouseId, initGreenhouseSelect } = useGreenhouse();
 const { isCommandMode } = useUiMode();
-const loading = ref(null);
 const msg = ref('');
 const msgT = ref('');
+const pendingOperations = ref(new Set()); // 追踪待处理的操作，避免状态冲突
+const wsUpdateDebounceTimer = ref(null);
+const pollingTimer = ref(null);
+let wsHandler = null;
 
 const devices = reactive([
   { key: 'Light', name: '补光灯', icon: '💡', on: false },
@@ -84,21 +87,46 @@ const devices = reactive([
 
 function updateFromData(d) {
   if (!d) return;
+  // 乐观更新：如果有待处理操作，不覆盖预期状态
   devices[0].on = d.LightStatus === 'ON' || d.LightStatus === 1;
   devices[1].on = d.MotorStatus === 'ON' || d.MotorStatus === 1;
   devices[2].on = d.PumpStatus === 'ON' || d.PumpStatus === 1;
   devices[3].on = d.CurtainStatus === 'ON' || d.CurtainStatus === 1;
 }
 
+// 处理WebSocket更新，使用防抖避免频繁更新
+function handleWsUpdate(raw) {
+  if (wsUpdateDebounceTimer.value) {
+    clearTimeout(wsUpdateDebounceTimer.value);
+  }
+  wsUpdateDebounceTimer.value = setTimeout(() => {
+    const payload = raw && raw.type === 'sensor_data' && raw.data ? raw.data : raw;
+    const data = normalizeData(payload);
+    if (data) {
+      // 只更新没有待处理操作的设备状态
+      data.LightStatus = pendingOperations.value.has('Light') ? devices[0].on : data.LightStatus;
+      data.MotorStatus = pendingOperations.value.has('Motor') ? devices[1].on : data.MotorStatus;
+      data.PumpStatus = pendingOperations.value.has('Pump') ? devices[2].on : data.PumpStatus;
+      data.CurtainStatus = pendingOperations.value.has('Curtain') ? devices[3].on : data.CurtainStatus;
+      updateFromData(data);
+    }
+  }, 300); // 300ms防抖
+}
+
 async function refresh() {
   if (!currentGreenhouseId.value) return;
-  const r = await getSensorData(currentGreenhouseId.value);
-  if (r?.data) updateFromData(r.data);
+  try {
+    const r = await getSensorData(currentGreenhouseId.value);
+    if (r?.data) updateFromData(r.data);
+  } catch {}
 }
 
 async function toggle(d) {
-  loading.value = d.key;
+  if (pendingOperations.value.has(d.key)) return;
+
   const targetState = !d.on;
+  pendingOperations.value.add(d.key);
+
   try {
     const res = await controlDevice(currentGreenhouseId.value, d.key, targetState);
     if (res.code === 200) {
@@ -108,16 +136,30 @@ async function toggle(d) {
     } else {
       msg.value = res.message || '操作失败';
       msgT.value = 'err';
+      // 操作失败时重新获取最新状态
+      await refresh();
     }
-  } catch (e) { msg.value = e.message || '操作失败'; msgT.value = 'err'; }
+  } catch (e) {
+    msg.value = e.message || '操作失败';
+    msgT.value = 'err';
+    // 操作失败时重新获取最新状态
+    await refresh();
+  } finally {
+    setTimeout(() => {
+      pendingOperations.value.delete(d.key);
+    }, 1000); // 1秒后移除待处理状态
+  }
   setTimeout(() => { msg.value = ''; }, 2500);
-  loading.value = null;
 }
 
-onMounted(() => {
+onMounted(async () => {
+  await initGreenhouseSelect();
   refresh();
-  sensorWS.onData(raw => { const data = normalizeData(raw); if (data) updateFromData(data); });
+  wsHandler = handleWsUpdate;
+  sensorWS.onData(wsHandler);
   sensorWS.connect(currentGreenhouseId.value);
+  // HTTP 轮询兜底：每 5 秒刷新设备状态（ngrok WS 不稳定时自动生效）
+  pollingTimer.value = setInterval(refresh, 5000);
 });
 
 watch(currentGreenhouseId, (id) => {
@@ -127,7 +169,11 @@ watch(currentGreenhouseId, (id) => {
   }
 });
 
-onUnmounted(() => { /* WSocket 在 Dashboard 也连着，不在此断开 */ });
+onUnmounted(() => {
+  sensorWS.onData(null); // 移除处理器
+  if (wsUpdateDebounceTimer.value) clearTimeout(wsUpdateDebounceTimer.value);
+  if (pollingTimer.value) clearInterval(pollingTimer.value);
+});
 </script>
 
 <style scoped>

@@ -7,7 +7,13 @@
       <form @submit.prevent="bind" class="bind-form">
         <div class="form-row">
           <input v-model="form.deviceId" placeholder="设备ID" class="nx-input" required />
-          <input v-model="form.greenhouseId" placeholder="大棚ID" class="nx-input" required />
+          <div class="gh-select">
+            <span class="sel-label">大棚</span>
+            <select v-model="form.greenhouseId" class="nx-input" required>
+              <option value="">选择大棚</option>
+              <option v-for="g in greenhouses" :key="g.greenhouseId" :value="g.greenhouseId">{{ g.name }} ({{ g.greenhouseId }})</option>
+            </select>
+          </div>
           <select v-model="form.deviceType" class="nx-input"><option value="sensor">sensor</option><option value="actuator">actuator</option></select>
           <input v-model="form.name" placeholder="名称" class="nx-input flex-2" required />
         </div>
@@ -26,7 +32,7 @@
               <td>{{ d.greenhouseId }}</td>
               <td><span class="nx-tag">{{ d.deviceType }}</span></td>
               <td>{{ d.name }}</td>
-              <td class="dim">{{ d.createTime?.substring(0,10) }}</td>
+              <td class="dim">{{ formatTime(d.createTime) }}</td>
               <td><button class="nx-btn-danger" @click="unbind(d.deviceId)">解绑</button></td>
             </tr>
             <tr v-if="!devices.length"><td colspan="6" class="nx-empty">暂无绑定设备</td></tr>
@@ -38,22 +44,76 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue';
-import { getDeviceList, bindDevice, unbindDevice } from '../api.js';
+import { ref, onMounted, computed } from 'vue';
+import { getDeviceList, bindDevice, unbindDevice, fetchGreenhouses } from '../api.js';
 
 const devices = ref([]);
+const greenhouses = ref([]);
 const form = ref({ deviceId: '', greenhouseId: '', deviceType: 'sensor', name: '' });
 
-async function refresh() { try { const res = await getDeviceList(); devices.value = res?.data || []; } catch {} }
+// 格式化时间
+function formatTime(timeStr) {
+  if (!timeStr) return '--';
+  try {
+    const date = new Date(timeStr);
+    if (isNaN(date.getTime())) return timeStr;
+    return date.toLocaleDateString('zh-CN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    });
+  } catch {
+    return timeStr;
+  }
+}
+
+async function refreshDevices() {
+  try {
+    const res = await getDeviceList();
+    devices.value = res?.data || [];
+  } catch (e) {
+    console.error('获取设备列表失败:', e);
+    devices.value = [];
+  }
+}
+
+async function refreshGreenhouses() {
+  try {
+    greenhouses.value = await fetchGreenhouses();
+  } catch (e) {
+    console.error('获取大棚列表失败:', e);
+    greenhouses.value = [];
+  }
+}
+
 async function bind() {
+  if (!form.value.greenhouseId) {
+    alert('请选择大棚');
+    return;
+  }
+
   try {
     await bindDevice(form.value.deviceId, form.value.greenhouseId, form.value.deviceType, form.value.name, '');
     form.value = { deviceId: '', greenhouseId: '', deviceType: 'sensor', name: '' };
-    await refresh();
-  } catch (e) { alert('Bind failed: ' + e.message); }
+    await refreshDevices();
+  } catch (e) {
+    alert('绑定失败: ' + e.message);
+  }
 }
-async function unbind(id) { if (!confirm('Unbind ' + id + '?')) return; try { await unbindDevice(id); await refresh(); } catch {} }
-onMounted(refresh);
+
+async function unbind(id) {
+  if (!confirm('确认解绑设备 ' + id + ' ?')) return;
+  try {
+    await unbindDevice(id);
+    await refreshDevices();
+  } catch (e) {
+    alert('解绑失败: ' + e.message);
+  }
+}
+
+onMounted(async () => {
+  await Promise.all([refreshDevices(), refreshGreenhouses()]);
+});
 </script>
 
 <style scoped>
@@ -64,6 +124,9 @@ onMounted(refresh);
 .form-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .form-row .nx-input { flex: 1; min-width: 130px; }
 .flex-2 { flex: 2 !important; }
+.gh-select { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 200px; }
+.sel-label { font-family: var(--font-mono); font-size: .74rem; color: var(--text-dim); }
+.gh-select select { width: 100%; }
 .bind-btn { align-self: flex-start; }
 
 .table-wrap { overflow-x: auto; }

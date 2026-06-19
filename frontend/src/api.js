@@ -258,3 +258,94 @@ export async function resetPassword(email, code, newPassword) {
 export async function updateProfile(data) {
   return http.put('/auth/profile', data);
 }
+
+// ==================== 人脸管理 ====================
+
+export async function getFaceList() {
+  return http.get('/face/list');
+}
+
+export async function removeFace(faceId) {
+  return http.post('/face/remove', null, { params: { faceId } });
+}
+
+// ==================== 审计日志 ====================
+
+export async function getAuditLogs(params) {
+  const query = new URLSearchParams();
+  if (params.type) query.append('type', params.type);
+  if (params.username) query.append('username', params.username);
+  if (params.startTime) query.append('startTime', params.startTime);
+  if (params.endTime) query.append('endTime', params.endTime);
+  query.append('page', params.page || 1);
+  query.append('size', params.size || 20);
+  return http.get(`/audit/list?${query.toString()}`);
+}
+
+// ==================== 告警管理 ====================
+
+export async function getWarningList(params) {
+  const query = new URLSearchParams();
+  if (params.status) query.append('status', params.status);
+  if (params.deviceName) query.append('deviceName', params.deviceName);
+  query.append('page', params.page || 1);
+  query.append('size', params.size || 20);
+  return http.get(`/warning/list?${query.toString()}`);
+}
+
+export async function acknowledgeWarning(id) {
+  return http.put(`/warning/${id}/acknowledge`);
+}
+
+export async function resolveWarning(id) {
+  return http.put(`/warning/${id}/resolve`);
+}
+
+// ==================== 管理员 ====================
+
+export async function getAdminUsers(params) {
+  const query = new URLSearchParams();
+  if (params.username) query.append('username', params.username);
+  if (params.role) query.append('role', params.role);
+  query.append('page', params.page || 1);
+  query.append('size', params.size || 20);
+  return http.get(`/admin/users?${query.toString()}`);
+}
+
+export async function updateAdminRole(userId, role) {
+  return http.put(`/admin/users/${userId}/role`, { role });
+}
+
+export async function updateAdminStatus(userId, body) {
+  return http.put(`/admin/users/${userId}/status`, body);
+}
+
+export async function deleteAdminUser(userId) {
+  return http.delete(`/admin/users/${userId}`);
+}
+
+// ==================== 通知配置 ====================
+
+export async function getNotificationConfigs() {
+  return http.get('/notification/list');
+}
+
+export async function saveNotificationConfig(config) {
+  return http.post('/notification/save', config);
+}
+
+export async function deleteNotificationConfig(id) {
+  return http.delete(`/notification/${id}`);
+}
+
+// ==================== 数据导出 ====================
+
+export function getExportUrl(greenhouseId, startTime, endTime, format = 'csv') {
+  return `${http.defaults.baseURL}/sensor/export?greenhouseId=${encodeURIComponent(greenhouseId)}&startTime=${encodeURIComponent(startTime)}&endTime=${encodeURIComponent(endTime)}&format=${format}`;
+}
+
+// ==================== 数据报表 ====================
+
+export async function getReportSummary(greenhouseId, period = 'daily') {
+  return http.get(`/report/summary?greenhouseId=${encodeURIComponent(greenhouseId)}&period=${period}`);
+}

@@ -1,64 +1,58 @@
 package com.greenhouse.common.util;
 
+import com.greenhouse.entity.AuditLog;
+import com.greenhouse.mapper.AuditLogMapper;
 import lombok.extern.slf4j.Slf4j;
 
+import java.time.LocalDateTime;
+
 /**
- * 统一审计日志工具。所有关键操作通过此工具记录，格式统一为：
- * AUDIT | <操作类型> | user= | ip= | 其他上下文...
+ * 统一审计日志工具。所有关键操作通过此工具记录，同时写入日志文件和数据库。
  */
 @Slf4j
 public final class AuditLogger {
 
-    private AuditLogger() {
-        // utility class
+    private AuditLogger() {}
+
+    private static AuditLogMapper auditLogMapper;
+
+    public static void setMapper(AuditLogMapper mapper) {
+        auditLogMapper = mapper;
     }
 
-    /**
-     * 记录登录尝试。
-     * @param username 用户名
-     * @param ip 客户端 IP
-     * @param success 是否成功
-     * @param reason 失败原因（成功时为 "OK"）
-     */
+    private static void save(String type, String username, String ip, String detail, String result) {
+        // 日志文件
+        log.info("AUDIT | {} | user={} | ip={} | detail={} | result={}", type, username, ip, detail, result);
+        // 数据库
+        if (auditLogMapper != null) {
+            try {
+                AuditLog al = new AuditLog();
+                al.setType(type);
+                al.setUsername(username);
+                al.setIp(ip);
+                al.setDetail(detail != null && detail.length() > 500 ? detail.substring(0, 500) : detail);
+                al.setResult(result);
+                al.setCreateTime(LocalDateTime.now());
+                auditLogMapper.insert(al);
+            } catch (Exception e) {
+                log.warn("审计日志写入数据库失败: {}", e.getMessage());
+            }
+        }
+    }
+
     public static void logLoginAttempt(String username, String ip, boolean success, String reason) {
-        log.info("AUDIT | LOGIN | user={} | ip={} | result={} | reason={}",
-                username, ip, success ? "SUCCESS" : "FAILURE", reason);
+        save("LOGIN", username, ip, reason, success ? "SUCCESS" : "FAILURE");
     }
 
-    /**
-     * 记录设备控制操作。
-     * @param username 操作人
-     * @param greenhouseId 大棚 ID
-     * @param device 设备名
-     * @param action 动作 (ON/OFF)
-     */
-    public static void logDeviceControl(String username, String greenhouseId,
-                                        String device, String action) {
-        log.info("AUDIT | DEVICE_CONTROL | user={} | greenhouse={} | device={} | action={}",
-                username, greenhouseId, device, action);
+    public static void logDeviceControl(String username, String greenhouseId, String device, String action) {
+        save("DEVICE_CONTROL", username, null, "greenhouse=" + greenhouseId + " device=" + device + " action=" + action, action);
     }
 
-    /**
-     * 记录规则变更（阈值/联动/定时）。
-     * @param username 操作人
-     * @param ruleType 规则类型 (threshold / linkage / timer)
-     * @param ruleId 规则 ID
-     * @param operation 操作 (CREATE / UPDATE / DELETE)
-     */
-    public static void logRuleChange(String username, String ruleType,
-                                      String ruleId, String operation) {
-        log.info("AUDIT | RULE_CHANGE | user={} | type={} | ruleId={} | op={}",
-                username, ruleType, ruleId, operation);
+    public static void logRuleChange(String username, String ruleType, String ruleId, String operation) {
+        save("RULE_CHANGE", username, null, "type=" + ruleType + " ruleId=" + ruleId + " op=" + operation, operation);
     }
 
-    /**
-     * 记录人脸认证结果。
-     * @param username 用户名
-     * @param faceId 人脸 ID
-     * @param success 是否成功
-     */
     public static void logFaceAuth(String username, String faceId, boolean success) {
-        log.info("AUDIT | FACE_AUTH | user={} | faceId={} | result={}",
-                username, faceId, success ? "SUCCESS" : "FAILURE");
+        save("FACE_AUTH", username, null, "faceId=" + faceId, success ? "SUCCESS" : "FAILURE");
     }
 }

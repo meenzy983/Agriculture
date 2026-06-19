@@ -1,6 +1,6 @@
 # 智慧大棚系统 — 安全策略
 
-> 最后更新：2026-06-18
+> 最后更新：2026-06-19
 > 适用环境：开发/测试。P0+P1 安全加固已完成。
 
 ---
@@ -20,8 +20,11 @@
 │  MaxKB沙箱  │ 禁止内网访问，白名单制               │ 🟢 低    │
 │  密钥管理   │ .env 明文存储（已 gitignore）         │ 🟡 中    │
 │  安全头     │ HSTS + CSP + Referrer-Policy + PP    │ 🟢 低    │
+│  管理员权限 │ role 动态校验 + 禁止自禁用/自删除    │ 🟢 低    │
+│  摄像头安全 │ HTTPS isSecureContext 检查 + 用户提示 │ 🟢 低    │
 │  MaxKB后台  │ 端口收紧至 127.0.0.1，仅 nginx 代理  │ 🟢 低    │
 │  日志审计   │ 结构化 JSON 日志 + traceId + 审计工具 │ 🟢 低    │
+│  审计库表   │ audit_log 库表 + 前端查看界面        │ 🟢 低    │
 │  依赖漏洞   │ 未做 SCA 扫描                       │ 🟡 中    │
 │  监控告警   │ Prometheus + Grafana + 4 条告警规则  │ 🟢 低    │
 └──────────────────────────────────────────────────────────────┘
@@ -76,7 +79,9 @@
 JWT 校验：
 ├── JwtInterceptor 拦截 /api/**（白名单除外）
 ├── 前端 http.js 响应拦截器：401 → 清除 Token → 跳登录
-└── 白名单：/api/auth/**, /api/face/login, /api/face/register, /api/health
+├── 管理员权限基于 sys_user.role 动态校验（admin/user）
+├── 管理员不能禁用/删除自己的账号（id 动态校验）
+├── 白名单：/api/auth/**, /api/face/login, /api/face/register, /api/face/list, /api/health, /api/sensor/export
 ```
 
 **生产加固**：
@@ -143,7 +148,14 @@ registry.addInterceptor(rateLimitInterceptor).addPathPatterns("/api/**");
   - 定期备份加密（`backup` 容器当前明文备份）
   - 审计日志表记录敏感操作
 
-### 4.3 用户数据
+### 4.3 用户管理安全
+
+- 管理员权限基于 `role` 字段动态判断（非硬编码 userId == 1）
+- 管理员不能禁用/删除自己的账号（防止管理功能被锁）
+- 支持定时禁用/启用（设置未来时间自动切换 isActive）
+- 普通用户按钮和管理入口不暴露给非 admin 角色
+
+### 4.4 用户数据
 
 | 数据 | 存储 | 保护 |
 |------|------|------|
@@ -200,20 +212,9 @@ add_header X-XSS-Protection "1; mode=block" always;
 add_header X-Frame-Options "SAMEORIGIN" always;  # Metabase 路径
 ```
 
-**建议补充**：
-```nginx
-# HTTP Strict Transport Security（生产环境启用）
-add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-
-# Content Security Policy
-add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss:;" always;
-
-# 禁止浏览器猜测敏感 URL
-add_header Permissions-Policy "camera=(self), microphone=(self), geolocation=()" always;
-
-# 移除 nginx 版本号
-server_tokens off;
-```
+**当前已覆盖（443 + 8081 双端口）**：
+- 443 HTTPS server block ✅ 全量安全头已配置
+- 8081 内部 HTTP server block ✅ 已补充 CSP + Permissions-Policy 头
 
 ---
 
@@ -290,6 +291,12 @@ security_opt:
 - [x] Prometheus + Grafana 监控 + 4 条告警规则
 - [x] X-Frame-Options DENY (Metabase)
 - [x] MB_EMBEDDING_APP_ORIGIN 限制为具体域名
+- [x] 内部 HTTP 端口 8081 也配置了 CSP + Permissions-Policy 头
+- [x] 前端摄像头/麦克风 isSecureContext 检查 + HTTPS 提示
+- [x] 管理员基于 role 字段动态授权，支持多管理员
+- [x] 管理员自禁用/自删除拦截
+- [x] 定时禁用/启用用户调度器
+- [x] audit_log 数据库表 + 审计日志前端查看器
 
 ### 生产环境（补充）
 - [x] Let's Encrypt 正式证书（certbot/setup.sh 已就绪）

@@ -4,44 +4,46 @@
 
     <!-- ====== 联动规则 ====== -->
     <div class="nx-panel panel">
-      <div class="nx-hdr"><span>联动规则</span><button class="nx-btn-ghost" @click="showLinkForm = !showLinkForm">{{ showLinkForm ? '收起' : '+ 添加' }}</button></div>
-      <form v-if="showLinkForm" @submit.prevent="saveLinkage" class="rule-form">
-        <div class="form-row">
-          <input v-model="linkForm.greenhouseId" placeholder="大棚ID" class="nx-input" />
-          <input v-model="linkForm.description" placeholder="描述" class="nx-input flex-2" />
-        </div>
-        <div class="form-row">
-          <select v-model="linkForm.logic" class="nx-input inp-sm"><option value="AND">AND</option><option value="OR">OR</option></select>
-          <input v-model.number="linkForm.duration" type="number" placeholder="持续(次)" class="nx-input inp-sm" />
-          <label class="chk"><input type="checkbox" v-model="linkForm.enable" /> 启用</label>
-        </div>
-        <div class="sub-hdr">// 条件</div>
-        <div v-for="(c,i) in linkForm.conditions" :key="i" class="cond-row">
-          <select v-model="c.indicator" class="nx-input inp-sm"><option>Temperature</option><option>Humidity</option><option>Luminance</option><option>SoilMoisture</option></select>
-          <select v-model="c.operator" class="nx-input inp-xs"><option value=">">&gt;</option><option value="<">&lt;</option><option value=">=">&gt;=</option><option value="<=">&lt;=</option><option value="==">=</option></select>
-          <input v-model.number="c.value" type="number" placeholder="值" class="nx-input inp-sm" />
-          <button type="button" class="btn-xs" @click="linkForm.conditions.splice(i,1)">✕</button>
-        </div>
-        <button type="button" class="btn-dash" @click="linkForm.conditions.push({indicator:'Temperature',operator:'>',value:30})">+ 条件</button>
+      <div class="nx-hdr"><span>联动规则</span><button class="nx-btn-ghost" @click="showLinkForm = !showLinkForm; if(!showLinkForm) resetLinkForm()">{{ showLinkForm ? '收起' : '+ 添加' }}</button></div>
+      <transition name="form-slide">
+        <form v-if="showLinkForm" @submit.prevent="saveLinkage" class="rule-form">
+          <div class="form-row">
+            <input v-model="linkForm.greenhouseId" placeholder="大棚ID" class="nx-input" />
+            <input v-model="linkForm.description" placeholder="描述" class="nx-input flex-2" />
+          </div>
+          <div class="form-row">
+            <select v-model="linkForm.logic" class="nx-input inp-sm"><option value="AND">AND</option><option value="OR">OR</option></select>
+            <input v-model.number="linkForm.duration" type="number" placeholder="持续(次)" class="nx-input inp-sm" />
+            <label class="chk"><input type="checkbox" v-model="linkForm.enable" /> 启用</label>
+          </div>
+          <div class="sub-hdr">// 条件</div>
+          <div v-for="(c,i) in linkForm.conditions" :key="i" class="cond-row">
+            <select v-model="c.indicator" class="nx-input inp-sm"><option>Temperature</option><option>Humidity</option><option>Luminance</option><option>SoilMoisture</option></select>
+            <select v-model="c.operator" class="nx-input inp-xs"><option value=">">&gt;</option><option value="<">&lt;</option><option value=">=">&gt;=</option><option value="<=">&lt;=</option><option value="==">=</option></select>
+            <input v-model.number="c.value" type="number" placeholder="值" class="nx-input inp-sm" />
+            <button type="button" class="btn-xs" @click="removeCondition(i)">✕</button>
+          </div>
+          <button type="button" class="btn-dash" @click="addCondition">+ 条件</button>
 
-        <div class="sub-hdr">// 滞回（可选）</div>
-        <div class="form-row">
-          <select v-model="linkForm.hysteresis.indicator" class="nx-input inp-sm"><option value="">无</option><option>Temperature</option><option>Humidity</option><option>Luminance</option></select>
-          <input v-model.number="linkForm.hysteresis.offValue" type="number" placeholder="关闭阈值" class="nx-input inp-sm" />
-        </div>
+          <div class="sub-hdr">// 滞回（可选）</div>
+          <div class="form-row">
+            <select v-model="linkForm.hysteresis.indicator" class="nx-input inp-sm"><option value="">无</option><option>Temperature</option><option>Humidity</option><option>Luminance</option></select>
+            <input v-model.number="linkForm.hysteresis.offValue" type="number" placeholder="关闭阈值" class="nx-input inp-sm" />
+          </div>
 
-        <div class="sub-hdr">// 动作</div>
-        <div v-for="(a,i) in linkForm.actions" :key="i" class="cond-row">
-          <select v-model="a.device" class="nx-input inp-sm"><option>Light</option><option>Motor</option><option>Pump</option><option>Curtain</option></select>
-          <select v-model="a.action" class="nx-input inp-xs"><option :value="true">开</option><option :value="false">关</option></select>
-          <button type="button" class="btn-xs" @click="linkForm.actions.splice(i,1)">✕</button>
-        </div>
-        <button type="button" class="btn-dash" @click="linkForm.actions.push({device:'Light',action:true})">+ 动作</button>
-        <div class="form-row btn-row">
-          <button class="nx-btn">{{ linkForm.linkageId ? '更新联动规则' : '创建联动规则' }}</button>
-          <button v-if="linkForm.linkageId" type="button" class="nx-btn-ghost" @click="linkForm = defaultLinkForm(); showLinkForm = false">取消编辑</button>
-        </div>
-      </form>
+          <div class="sub-hdr">// 动作</div>
+          <div v-for="(a,i) in linkForm.actions" :key="i" class="cond-row">
+            <select v-model="a.device" class="nx-input inp-sm"><option>Light</option><option>Motor</option><option>Pump</option><option>Curtain</option></select>
+            <select v-model="a.action" class="nx-input inp-xs"><option :value="true">开</option><option :value="false">关</option></select>
+            <button type="button" class="btn-xs" @click="removeAction(i)">✕</button>
+          </div>
+          <button type="button" class="btn-dash" @click="addAction">+ 动作</button>
+          <div class="form-row btn-row">
+            <button class="nx-btn">{{ linkForm.linkageId ? '更新联动规则' : '创建联动规则' }}</button>
+            <button v-if="linkForm.linkageId" type="button" class="nx-btn-ghost" @click="resetLinkForm(); showLinkForm = false">取消编辑</button>
+          </div>
+        </form>
+      </transition>
 
       <div class="rule-list">
         <div v-for="r in linkageRules" :key="r.linkageId" class="rule-item" :class="{ off: !r.enable }">
@@ -61,23 +63,25 @@
 
     <!-- ====== 定时规则 ====== -->
     <div class="nx-panel panel">
-      <div class="nx-hdr"><span>定时规则</span><button class="nx-btn-ghost" @click="showTimerForm = !showTimerForm">{{ showTimerForm ? '收起' : '+ 添加' }}</button></div>
-      <form v-if="showTimerForm" @submit.prevent="saveTimer" class="rule-form">
-        <div class="form-row">
-          <input v-model="timerForm.greenhouseId" placeholder="大棚ID" class="nx-input" />
-          <select v-model="timerForm.device" class="nx-input"><option>Light</option><option>Motor</option><option>Pump</option><option>Curtain</option></select>
-          <select v-model="timerForm.action" class="nx-input inp-sm"><option :value="true">开</option><option :value="false">关</option></select>
-          <label class="chk"><input type="checkbox" v-model="timerForm.enable" /> 启用</label>
-        </div>
-        <div class="form-row">
-          <input v-model="timerForm.executeTime" placeholder="Cron 表达式" class="nx-input flex-2" />
-          <input v-model="timerForm.description" placeholder="描述" class="nx-input flex-2" />
-        </div>
-        <div class="form-row btn-row">
-          <button class="nx-btn">{{ timerForm.timerId ? '更新定时规则' : '创建定时规则' }}</button>
-          <button v-if="timerForm.timerId" type="button" class="nx-btn-ghost" @click="timerForm = defaultTimerForm(); showTimerForm = false">取消编辑</button>
-        </div>
-      </form>
+      <div class="nx-hdr"><span>定时规则</span><button class="nx-btn-ghost" @click="showTimerForm = !showTimerForm; if(!showTimerForm) resetTimerForm()">{{ showTimerForm ? '收起' : '+ 添加' }}</button></div>
+      <transition name="form-slide">
+        <form v-if="showTimerForm" @submit.prevent="saveTimer" class="rule-form">
+          <div class="form-row">
+            <input v-model="timerForm.greenhouseId" placeholder="大棚ID" class="nx-input" />
+            <select v-model="timerForm.device" class="nx-input"><option>Light</option><option>Motor</option><option>Pump</option><option>Curtain</option></select>
+            <select v-model="timerForm.action" class="nx-input inp-sm"><option :value="true">开</option><option :value="false">关</option></select>
+            <label class="chk"><input type="checkbox" v-model="timerForm.enable" /> 启用</label>
+          </div>
+          <div class="form-row">
+            <input v-model="timerForm.executeTime" placeholder="Cron 表达式" class="nx-input flex-2" />
+            <input v-model="timerForm.description" placeholder="描述" class="nx-input flex-2" />
+          </div>
+          <div class="form-row btn-row">
+            <button class="nx-btn">{{ timerForm.timerId ? '更新定时规则' : '创建定时规则' }}</button>
+            <button v-if="timerForm.timerId" type="button" class="nx-btn-ghost" @click="resetTimerForm(); showTimerForm = false">取消编辑</button>
+          </div>
+        </form>
+      </transition>
 
       <div class="rule-list">
         <div v-for="r in timerRules" :key="r.timerId" class="rule-item" :class="{ off: !r.enable }">
@@ -111,6 +115,36 @@ const defaultTimerForm = () => ({ timerId: '', greenhouseId: 'gh_01', device: 'L
 const linkForm = ref(defaultLinkForm());
 const timerForm = ref(defaultTimerForm());
 
+// 重置联动表单
+function resetLinkForm() {
+  linkForm.value = defaultLinkForm();
+}
+
+// 重置定时表单
+function resetTimerForm() {
+  timerForm.value = defaultTimerForm();
+}
+
+// 添加条件
+function addCondition() {
+  linkForm.value.conditions.push({ indicator: 'Temperature', operator: '>', value: 30 });
+}
+
+// 移除条件
+function removeCondition(index) {
+  linkForm.value.conditions.splice(index, 1);
+}
+
+// 添加动作
+function addAction() {
+  linkForm.value.actions.push({ device: 'Light', action: true });
+}
+
+// 移除动作
+function removeAction(index) {
+  linkForm.value.actions.splice(index, 1);
+}
+
 function formatCond(c) { try { const j = typeof c === 'string' ? JSON.parse(c) : c; return j.items?.map(i => `${i.indicator}${i.operator}${i.value}`).join(` ${j.logic} `) || '-'; } catch { return c || '-'; } }
 function formatAct(a) { try { const j = typeof a === 'string' ? JSON.parse(a) : a; return j?.map(x => `${x.device}:${x.action?'开':'关'}`).join(', ') || '-'; } catch { return a || '-'; } }
 
@@ -128,7 +162,8 @@ async function saveLinkage() {
   if (f.linkageId) body.linkageId = f.linkageId;
   try {
     await saveLinkageRule(body);
-    linkForm.value = defaultLinkForm(); showLinkForm.value = false;
+    resetLinkForm();
+    showLinkForm.value = false;
     await refreshAll();
   } catch (e) { alert('保存失败: ' + e.message); }
 }
@@ -139,7 +174,6 @@ function editLinkage(r) {
     const a = typeof r.actions === 'string' ? JSON.parse(r.actions) : r.actions;
     linkForm.value = { linkageId: r.linkageId, greenhouseId: r.greenhouseId, description: r.description || '', logic: c.logic || 'AND', duration: c.duration || 0, enable: r.enable, conditions: c.items || [{ indicator: 'Temperature', operator: '>', value: 30 }], hysteresis: c.hysteresis || { indicator: '', offValue: 0 }, actions: a || [{ device: 'Motor', action: true }] };
     showLinkForm.value = true;
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (e) { alert('解析规则失败: ' + e.message); }
 }
 
@@ -160,7 +194,8 @@ async function saveTimer() {
   if (f.timerId) body.timerId = f.timerId;
   try {
     await saveTimerRule(body);
-    timerForm.value = defaultTimerForm(); showTimerForm.value = false;
+    resetTimerForm();
+    showTimerForm.value = false;
     await refreshAll();
   } catch (e) { alert('保存失败: ' + e.message); }
 }
@@ -168,7 +203,6 @@ async function saveTimer() {
 function editTimer(r) {
   timerForm.value = { timerId: r.timerId, greenhouseId: r.greenhouseId, device: r.device, action: r.action, executeTime: r.executeTime, enable: r.enable, description: r.description || '' };
   showTimerForm.value = true;
-  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 async function toggleTimerEnable(r) {
@@ -186,6 +220,10 @@ onMounted(refreshAll);
 <style scoped>
 .strategy-page { max-width: 1200px; }
 .panel { padding: var(--space-md) var(--space-lg) var(--space-lg); margin-bottom: var(--space-lg); }
+
+/* 表单过渡动画 */
+.form-slide-enter-active, .form-slide-leave-active { transition: all .3s ease; max-height: 1000px; overflow: hidden; }
+.form-slide-enter-from, .form-slide-leave-to { max-height: 0; opacity: 0; margin-top: 0; }
 
 .rule-form { display: flex; flex-direction: column; gap: 10px; padding: var(--space-lg); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: var(--space-md); }
 .form-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }

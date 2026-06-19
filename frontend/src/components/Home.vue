@@ -115,6 +115,8 @@
           <router-link to="/strategy" class="qa"><span class="qa-ico">🧬</span><span>联动策略</span></router-link>
           <router-link to="/device-binding" class="qa"><span class="qa-ico">🔗</span><span>设备绑定</span></router-link>
           <router-link to="/linkage-log" class="qa"><span class="qa-ico">📜</span><span>联动日志</span></router-link>
+          <router-link to="/camera" class="qa"><span class="qa-ico">📹</span><span>摄像头</span></router-link>
+          <router-link to="/audit-log" class="qa"><span class="qa-ico">📋</span><span>审计日志</span></router-link>
           <router-link to="/profile" class="qa"><span class="qa-ico">👤</span><span>个人资料</span></router-link>
         </div>
       </div>

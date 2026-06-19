@@ -89,7 +89,13 @@ public class UserAuthController {
     @Operation(summary = "修改个人信息", description = "修改昵称或密码（需JWT）")
     public Map<String, Object> updateProfile(@RequestBody Map<String, String> body,
                                               HttpServletRequest request) {
-        Long userId = (Long) request.getAttribute("currentUserId");
+        // 直接从 Authorization header 解析 JWT（因为 /api/auth/ 被排除在 JwtInterceptor 之外）
+        String auth = request.getHeader("Authorization");
+        if (auth == null || !auth.startsWith("Bearer ")) {
+            return Map.of("code", 401, "message", "未登录");
+        }
+        String token = auth.substring(7);
+        Long userId = com.greenhouse.common.util.JwtUtils.getUserId(token);
         if (userId == null) return Map.of("code", 401, "message", "未登录");
         String nickname = body.get("nickname");
         String oldPassword = body.get("oldPassword");

@@ -3,7 +3,7 @@
     <h2 class="nx-title">📜 联动日志</h2>
     <div class="log-list">
       <div v-for="l in logs" :key="l.logId" class="log-item nx-panel" :class="l.status">
-        <div class="log-time">{{ l.triggerTime?.substring(0,19)?.replace('T',' ') }}</div>
+        <div class="log-time">{{ formatTime(l.triggerTime) }}</div>
         <div class="log-body">
           <span class="gid">{{ l.greenhouseId }}</span>
           <span class="cond">{{ l.triggerConditions }}</span>
@@ -21,8 +21,65 @@
 <script setup>
 import { ref, onMounted } from 'vue';
 import { getLinkageLogs } from '../api.js';
+
 const logs = ref([]);
-onMounted(async () => { try { const n = new Date(); const s = new Date(n.getTime() - 7*24*3600*1000); const r = await getLinkageLogs({ startTime: s.toISOString().replace('T',' ').substring(0,19), endTime: n.toISOString().replace('T',' ').substring(0,19) }); logs.value = r?.data || []; } catch {} });
+
+// 格式化时间为用户友好的显示格式
+function formatTime(timeStr) {
+  if (!timeStr) return '--';
+
+  try {
+    // 处理各种时间格式
+    const date = new Date(timeStr);
+
+    // 检查日期是否有效
+    if (isNaN(date.getTime())) {
+      // 如果ISO解析失败，尝试其他格式
+      const fallbackDate = new Date(timeStr.replace(/T/g, ' '));
+      if (!isNaN(fallbackDate.getTime())) {
+        return fallbackDate.toLocaleString('zh-CN', {
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false
+        });
+      }
+      return timeStr; // 如果都失败，返回原始字符串
+    }
+
+    // 使用localeString格式化，避免时区问题
+    return date.toLocaleString('zh-CN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    });
+  } catch (e) {
+    console.error('时间格式化失败:', e);
+    return timeStr || '--';
+  }
+}
+
+onMounted(async () => {
+  try {
+    const n = new Date();
+    const s = new Date(n.getTime() - 7*24*3600*1000);
+    const r = await getLinkageLogs({
+      startTime: s.toISOString(),
+      endTime: n.toISOString()
+    });
+    logs.value = r?.data || [];
+  } catch (e) {
+    console.error('获取联动日志失败:', e);
+    logs.value = [];
+  }
+});
 </script>
 
 <style scoped>

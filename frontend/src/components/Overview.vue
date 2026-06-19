@@ -9,7 +9,7 @@
       <form @submit.prevent="addGh" class="command-add">
         <input v-model="ghForm.id" placeholder="大棚ID" class="nx-input" required />
         <input v-model="ghForm.name" placeholder="大棚名称" class="nx-input" required />
-        <button class="nx-btn">添加舱室</button>
+        <button class="nx-btn" :disabled="loading">添加舱室</button>
       </form>
     </section>
 
@@ -22,7 +22,7 @@
         <div class="bay-topline">
           <span :class="['nx-dot', gh.deviceStatus === 'online' ? 'on' : 'off']"></span>
           <small>{{ gh.deviceStatus === 'online' ? 'ONLINE' : 'OFFLINE' }}</small>
-          <button @click="delGh(gh.greenhouseId)">删除</button>
+          <button @click="confirmDeleteGh(gh)" class="delete-btn" :disabled="loading">删除</button>
         </div>
         <h3>{{ gh.name }}</h3>
         <code>{{ gh.greenhouseId }}</code>
@@ -55,7 +55,7 @@
         <span class="form-label">// 新增大棚</span>
         <input v-model="ghForm.id" placeholder="大棚ID (如 gh_02)" class="nx-input inp" required />
         <input v-model="ghForm.name" placeholder="大棚名称" class="nx-input inp flex-2" required />
-        <button class="nx-btn">+ 添加大棚</button>
+        <button class="nx-btn" :disabled="loading">+ 添加大棚</button>
       </form>
     </div>
 
@@ -66,7 +66,7 @@
         <div class="gh-id">{{ gh.greenhouseId }}</div>
         <div class="gh-metrics"><div class="m"><span class="m-label">温度</span><span class="mv">{{ fmt(gh.latestData?.temperature) }}<i>°C</i></span></div><div class="m"><span class="m-label">湿度</span><span class="mv">{{ fmt(gh.latestData?.humidity) }}<i>%</i></span></div><div class="m"><span class="m-label">光照</span><span class="mv">{{ fmt(gh.latestData?.luminance) }}</span></div></div>
         <div class="gh-devs"><span :class="{ on: gh.latestData?.lightStatus === 'ON' }" title="补光灯">💡</span><span :class="{ on: gh.latestData?.motorStatus === 'ON' }" title="风扇">🌀</span><span :class="{ on: gh.latestData?.pumpStatus === 'ON' }" title="水泵">💧</span></div>
-        <div class="gh-actions"><button class="nx-btn-danger" @click="delGh(gh.greenhouseId)">删除大棚</button></div>
+        <div class="gh-actions"><button class="nx-btn-danger" @click="confirmDeleteGh(gh)" :disabled="loading">删除大棚</button></div>
         <div class="gh-bar" :class="{ warn: gh.hasWarning, ok: !gh.hasWarning }"></div>
       </div>
       <div v-if="!filteredList.length" class="nx-empty grid-empty">暂无数据</div>
@@ -83,8 +83,10 @@ import http from '../utils/http.js';
 const { isCommandMode } = useUiMode();
 const overviewData = ref([]);
 const activeFilter = ref('all');
+const loading = ref(false);
 const filters = [{ key: 'all', label: '全部' }, { key: 'online', label: '在线' }, { key: 'offline', label: '离线' }, { key: 'warning', label: '告警' }];
 const ghForm = ref({ id: '', name: '' });
+let t;
 
 const filteredList = computed(() => {
   let l = overviewData.value;
@@ -95,16 +97,60 @@ const filteredList = computed(() => {
 });
 
 function fmt(v) { return v != null && !isNaN(v) ? Number(v).toFixed(1) : '--'; }
-async function refresh() { try { const res = await getOverview(); if (res?.data) overviewData.value = res.data; } catch {} }
+
+async function refresh() {
+  try {
+    const res = await getOverview();
+    if (res?.data) overviewData.value = res.data;
+  } catch {}
+}
+
 async function addGh() {
-  try { await http.post('/greenhouse', { greenhouseId: ghForm.value.id, name: ghForm.value.name }); ghForm.value = { id: '', name: '' }; await refresh(); }
-  catch (e) { alert('添加失败: ' + e.message); }
+  if (loading.value) return;
+
+  loading.value = true;
+  try {
+    await http.post('/greenhouse', {
+      greenhouseId: ghForm.value.id,
+      name: ghForm.value.name
+    });
+    ghForm.value = { id: '', name: '' };
+    await refresh();
+  } catch (e) {
+    alert('添加失败: ' + e.message);
+  } finally {
+    loading.value = false;
+  }
 }
-async function delGh(id) {
-  if (!confirm('确认删除大棚 ' + id + ' ?')) return;
-  try { await http.delete('/greenhouse/' + id); await refresh(); } catch (e) { alert('删除失败: ' + e.message); }
+
+// 增强的删除确认，添加安全检查
+async function confirmDeleteGh(gh) {
+  if (loading.value) return;
+
+  const confirmMessage = `确认删除大棚 "${gh.name}" (${gh.greenhouseId})？\n\n此操作不可撤销，将同时删除：\n• 该大棚的所有设备绑定\n• 该大棚的所有联动规则\n• 该大棚的所有定时规则\n• 该大棚的历史数据`;
+
+  const confirmed = confirm(confirmMessage);
+  if (!confirmed) return;
+
+  loading.value = true;
+  try {
+    await http.delete('/greenhouse/' + gh.greenhouseId);
+    await refresh();
+  } catch (e) {
+    alert('删除失败: ' + e.message);
+  } finally {
+    loading.value = false;
+  }
 }
-let t; onMounted(() => { refresh(); t = setInterval(refresh, 30000); }); onUnmounted(() => clearInterval(t));
+
+onMounted(() => {
+  refresh();
+  t = setInterval(refresh, 30000);
+});
+
+onUnmounted(() => {
+  if (t) clearInterval(t);
+});
 </script>
 
 <style scoped>
@@ -136,8 +182,11 @@ let t; onMounted(() => { refresh(); t = setInterval(refresh, 30000); }); onUnmou
 .gh-devs { display: flex; gap: 10px; margin-bottom: 14px; }
 .gh-devs span { font-size: 1.15rem; opacity: .2; transition: .2s; filter: grayscale(1); }
 .gh-devs span.on { opacity: 1; filter: grayscale(0) drop-shadow(0 0 5px rgba(43,255,170,.6)); }
+.gh-actions { margin-bottom: 14px; }
+.gh-actions button { width: 100%; }
 .gh-bar { position: absolute; bottom: 0; left: 0; right: 0; height: 2px; } .gh-bar.ok { background: var(--grad-green); } .gh-bar.warn { background: linear-gradient(90deg, var(--orange), var(--red)); }
 .grid-empty { grid-column: 1/-1; padding: 60px; }
+
 .command-overview { max-width:1560px; }
 .overview-command-head { display:grid; grid-template-columns:minmax(0,1fr) 520px; gap:20px; padding:28px; border-radius:30px; border:1px solid rgba(43,255,170,.16); background:rgba(3,18,18,.62); margin-bottom:14px; }
 .eyebrow { font-family:var(--font-mono); letter-spacing:.16em; font-size:.68rem; color:rgba(43,255,170,.72); }
@@ -151,7 +200,9 @@ let t; onMounted(() => { refresh(); t = setInterval(refresh, 30000); }); onUnmou
 .bay-command-card.off { opacity:.55; }
 .bay-topline { display:flex; align-items:center; gap:8px; }
 .bay-topline small { flex:1; color:rgba(234,255,247,.52); font-family:var(--font-mono); }
-.bay-topline button { border:1px solid rgba(255,71,107,.25); background:rgba(255,71,107,.06); color:#ff8da1; border-radius:999px; padding:5px 10px; }
+.bay-topline .delete-btn { border:1px solid rgba(255,71,107,.25); background:rgba(255,71,107,.06); color:#ff8da1; border-radius:999px; padding:5px 10px; font-size:.7rem; transition:all .15s; }
+.bay-topline .delete-btn:hover:not(:disabled) { background:rgba(255,71,107,.15); }
+.bay-topline .delete-btn:disabled { opacity:.4; cursor:not-allowed; }
 .bay-command-card h3 { margin:28px 0 4px; font-size:1.35rem; }
 .bay-command-card code { color:rgba(234,255,247,.42); }
 .bay-readout { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:22px 0; }

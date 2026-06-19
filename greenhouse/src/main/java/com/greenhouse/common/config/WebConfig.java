@@ -60,6 +60,7 @@ public class WebConfig implements WebMvcConfigurer {
                         "/api/auth/**",
                         "/api/captcha/**",
                         "/api/health",
+                        "/api/sensor/export",
                         "/swagger-ui/**",
                         "/v3/api-docs/**"
                 );

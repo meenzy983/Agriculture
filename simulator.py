@@ -80,7 +80,7 @@ class GreenhouseSimulator:
         paras = cmd.get("paras", {})
         if paras:
             # 后端格式: 同时设置多个设备状态
-            device_map = {"Light": "light", "Motor": "fan"}
+            device_map = {"Light": "light", "Motor": "fan", "Pump": "pump", "Curtain": "curtain"}
             action_map = {"ON": True, "OFF": False}
             for key, value in paras.items():
                 if key in device_map:

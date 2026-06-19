@@ -1,6 +1,9 @@
 package com.greenhouse.auth;
 
+import com.greenhouse.common.result.Result;
 import com.greenhouse.common.util.JwtUtils;
+import com.greenhouse.entity.FaceInfo;
+import com.greenhouse.mapper.FaceInfoMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -8,8 +11,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import com.greenhouse.auth.FaceRecService;
+import jakarta.servlet.http.HttpServletRequest;
 
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/face")
@@ -18,6 +25,9 @@ public class FaceAuthController {
 
     @Autowired
     private FaceRecService faceRecService;
+
+    @Autowired
+    private FaceInfoMapper faceInfoMapper;
 
     private static final long MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
     private static final String[] ALLOWED_CONTENT_TYPES = {
@@ -40,11 +50,29 @@ public class FaceAuthController {
     public Map<String, Object> register(
             @Parameter(description = "人脸照片", required = true) @RequestParam("file") MultipartFile file,
             @Parameter(description = "姓名", required = true) @RequestParam("name") String name,
-            @Parameter(description = "年龄") @RequestParam(value = "age", required = false) String age) {
+            @Parameter(description = "年龄") @RequestParam(value = "age", required = false) String age,
+            HttpServletRequest request) {
         if (!isValidImage(file)) {
             return Map.of("code", 400, "message", "无效的图片文件：仅支持 JPG/PNG/BMP/WebP，且文件不超过10MB");
         }
-        return faceRecService.registerFace(file, name, age);
+        Map<String, Object> result = faceRecService.registerFace(file, name, age);
+        // 如果带了JWT，将人脸关联到当前用户
+        String auth = request.getHeader("Authorization");
+        if (auth != null && auth.startsWith("Bearer ")) {
+            Long userId = JwtUtils.getUserId(auth.substring(7));
+            if (userId != null && result.getOrDefault("code", 0).equals(200)) {
+                com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<FaceInfo> w = new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>();
+                w.eq(FaceInfo::getUsername, name);
+                w.orderByDesc(FaceInfo::getCreateTime);
+                w.last("LIMIT 1");
+                FaceInfo fi = faceInfoMapper.selectOne(w);
+                if (fi != null) {
+                    fi.setUserId(userId);
+                    faceInfoMapper.updateById(fi);
+                }
+            }
+        }
+        return result;
     }
 
     @PostMapping("/login")
@@ -67,5 +95,29 @@ public class FaceAuthController {
             currentUserId = JwtUtils.getUserId(authHeader.substring(7));
         }
         return faceRecService.removeFace(faceId, currentUserId);
+    }
+
+    @GetMapping("/list")
+    @Operation(summary = "获取当前用户的人脸列表", description = "返回当前用户已注册的人脸（需JWT）")
+    public Result<List<Map<String, Object>>> list(
+            @RequestAttribute(value = "currentUserId", required = false) Long currentUserId) {
+        List<FaceInfo> faces;
+        if (currentUserId != null) {
+            com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<FaceInfo> w =
+                    new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>();
+            w.eq(FaceInfo::getUserId, currentUserId);
+            faces = faceInfoMapper.selectList(w);
+        } else {
+            faces = faceInfoMapper.selectList(null);
+        }
+        List<Map<String, Object>> result = faces.stream().map(f -> {
+            Map<String, Object> m = new HashMap<>();
+            m.put("faceId", f.getFaceId());
+            m.put("username", f.getUsername());
+            m.put("age", f.getAge());
+            m.put("createTime", f.getCreateTime());
+            return m;
+        }).collect(Collectors.toList());
+        return Result.success(result);
     }
 }

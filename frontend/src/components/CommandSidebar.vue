@@ -34,22 +34,32 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 
 const router = useRouter();
 const username = ref('用户');
+const isAdmin = computed(() => localStorage.getItem('role') === 'admin');
 
-const navItems = [
-  { path: '/home', icon: '🏠', label: '首页', desc: '系统入口' },
-  { path: '/dashboard', icon: '📡', label: '数据看板', desc: '实时趋势' },
-  { path: '/overview', icon: '🌐', label: '大棚概览', desc: '空间态势' },
-  { path: '/device-control', icon: '⚡', label: '设备控制', desc: '远程执行' },
-  { path: '/device-binding', icon: '🔗', label: '设备绑定', desc: '设备关系' },
-  { path: '/strategy', icon: '🧬', label: '联动策略', desc: '自动控制' },
-  { path: '/linkage-log', icon: '📜', label: '联动日志', desc: '执行记录' },
-  { path: '/profile', icon: '👤', label: '个人资料', desc: '账户设置' },
-];
+const navItems = computed(() => {
+  const items = [
+    { path: '/home', icon: '🏠', label: '首页', desc: '系统入口' },
+    { path: '/dashboard', icon: '📡', label: '数据看板', desc: '实时趋势' },
+    { path: '/overview', icon: '🌐', label: '大棚概览', desc: '空间态势' },
+    { path: '/device-control', icon: '⚡', label: '设备控制', desc: '远程执行' },
+    { path: '/device-binding', icon: '🔗', label: '设备绑定', desc: '设备关系' },
+    { path: '/strategy', icon: '🧬', label: '联动策略', desc: '自动控制' },
+    { path: '/linkage-log', icon: '📜', label: '联动日志', desc: '执行记录' },
+    { path: '/camera', icon: '📹', label: '摄像头', desc: '视频监控' },
+    { path: '/audit-log', icon: '📋', label: '审计日志', desc: '操作追踪' },
+    { path: '/report', icon: '📊', label: '数据报表', desc: '统计报表' },
+  ];
+  if (isAdmin.value) {
+    items.push({ path: '/admin/users', icon: '👥', label: '用户管理', desc: '管理员' });
+  }
+  items.push({ path: '/profile', icon: '👤', label: '个人资料', desc: '账户设置' });
+  return items;
+});
 
 function logout() {
   localStorage.clear();

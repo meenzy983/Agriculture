@@ -37,10 +37,14 @@ public class SpaFallbackFilter implements Filter {
         // 已有后缀的是真实静态文件（.js/.css/.png 等）
         if (path.contains(".")) { chain.doFilter(req, res); return; }
 
-        // SPA route → 返回 index.html
+        // SPA route → 返回 index.html（不可缓存，确保最新 JS 引用）
         File indexFile = new File(INDEX_PATH);
         if (indexFile.exists()) {
             res.setContentType("text/html;charset=UTF-8");
+            jakarta.servlet.http.HttpServletResponse hsr = (jakarta.servlet.http.HttpServletResponse) res;
+            hsr.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+            hsr.setHeader("Pragma", "no-cache");
+            hsr.setHeader("Expires", "0");
             try (FileInputStream fis = new FileInputStream(indexFile);
                  OutputStream os = res.getOutputStream()) {
                 byte[] buf = new byte[4096];

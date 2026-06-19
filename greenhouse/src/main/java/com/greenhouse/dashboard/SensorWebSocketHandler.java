@@ -117,6 +117,13 @@ public class SensorWebSocketHandler extends TextWebSocketHandler {
         }
     }
 
+    private static String boolToStatus(Object val) {
+        if (val instanceof Boolean) return (Boolean) val ? "ON" : "OFF";
+        if (val instanceof String) return "ON".equalsIgnoreCase((String) val) ? "ON" : "OFF";
+        if (val instanceof Number) return ((Number) val).intValue() == 1 ? "ON" : "OFF";
+        return "OFF";
+    }
+
     private void sendText(WebSocketSession session, String text) {
         try {
             if (session.isOpen()) {
@@ -151,10 +158,10 @@ public class SensorWebSocketHandler extends TextWebSocketHandler {
                 sensorData.put("SoilMoisture", sensors.get("soil_moisture"));
             }
             if (actuators != null) {
-                sensorData.put("LightStatus", actuators.get("light"));
-                sensorData.put("FanStatus", actuators.get("fan"));
-                sensorData.put("PumpStatus", actuators.get("pump"));
-                sensorData.put("CurtainStatus", actuators.get("curtain"));
+                sensorData.put("LightStatus", boolToStatus(actuators.get("light")));
+                sensorData.put("MotorStatus", boolToStatus(actuators.get("fan")));
+                sensorData.put("PumpStatus", boolToStatus(actuators.get("pump")));
+                sensorData.put("CurtainStatus", boolToStatus(actuators.get("curtain")));
             }
             sensorData.put("device_id", jsonObject.get("device_id"));
             sensorData.put("timestamp", Instant.now().toString());

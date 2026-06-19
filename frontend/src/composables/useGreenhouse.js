@@ -1,4 +1,4 @@
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 import { fetchGreenhouses } from '../api.js'
 
 export function useGreenhouse() {
@@ -9,7 +9,12 @@ export function useGreenhouse() {
     try {
       const ghList = await fetchGreenhouses()
       greenhouses.value = ghList
-      if (ghList.length === 0) return
+
+      if (ghList.length === 0) {
+        currentGreenhouseId.value = ''
+        return
+      }
+
       const saved = localStorage.getItem('currentGreenhouseId')
       if (saved && ghList.some(g => g.greenhouseId === saved)) {
         currentGreenhouseId.value = saved
@@ -19,14 +24,29 @@ export function useGreenhouse() {
       }
     } catch (err) {
       console.error('获取大棚列表失败:', err)
+      greenhouses.value = []
+      currentGreenhouseId.value = ''
     }
   }
 
-  function onGreenhouseChange() {
-    localStorage.setItem('currentGreenhouseId', currentGreenhouseId.value)
+  function onGreenhouseChange(newId) {
+    if (newId && newId !== currentGreenhouseId.value) {
+      currentGreenhouseId.value = newId
+      localStorage.setItem('currentGreenhouseId', newId)
+    }
   }
 
-  onMounted(() => { initGreenhouseSelect() })
+  // 监听当前大棚ID变化，自动持久化
+  watch(currentGreenhouseId, (newId) => {
+    if (newId) {
+      localStorage.setItem('currentGreenhouseId', newId)
+    }
+  })
 
-  return { greenhouses, currentGreenhouseId, initGreenhouseSelect, onGreenhouseChange }
+  return {
+    greenhouses,
+    currentGreenhouseId,
+    initGreenhouseSelect,
+    onGreenhouseChange
+  }
 }

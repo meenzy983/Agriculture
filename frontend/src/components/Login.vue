@@ -19,10 +19,10 @@
         <button :class="{ active: mode === 'face' }" @click="mode = 'face'"><span>▸</span> 人脸登录</button>
       </div>
 
-      <form v-if="mode === 'account'" @submit.prevent="accountLogin" class="form">
+      <form v-if="mode === 'account'" @submit.prevent="handleAccountLogin" class="form">
         <div class="field"><input v-model="loginForm.username" placeholder="用户名" /></div>
         <div class="field"><input v-model="loginForm.password" type="password" placeholder="密码" /></div>
-        <button class="btn-glow" :disabled="loading" @click="showCaptchaModal('login')">{{ loading ? '认证中...' : '▶ 登 录' }}</button>
+        <button type="submit" class="btn-glow" :disabled="loading">{{ loading ? '认证中...' : '▶ 登 录' }}</button>
         <a class="link" @click="mode = 'forgot'">忘记密码？</a>
       </form>
 
@@ -48,7 +48,7 @@
           <video ref="videoRef" autoplay playsinline muted></video>
           <canvas ref="canvasRef" style="display:none"></canvas>
           <div class="cam-frame"></div>
-          <span v-if="cameraError" class="cam-hint err">[ 摄像头不可用 ]</span>
+          <span v-if="cameraError" class="cam-hint err">[ {{ cameraError }} — 点击重试 ]</span>
           <span v-else-if="!cameraReady" class="cam-hint">[ 点击启用摄像头 ]</span>
         </div>
         <label class="btn-file">📁 上传照片<input type="file" accept="image/*" @change="onFileSelect" hidden /></label>
@@ -59,10 +59,16 @@
 
     <!-- 验证码弹窗 -->
     <div v-if="captchaModal.show" class="captcha-overlay" @click.self="closeCaptchaModal">
-      <div class="captcha-modal nx-panel">
+      <div class="captcha-modal nx-panel" @click.stop>
         <h3>🔐 人机验证</h3>
         <img v-if="captchaImage" :src="captchaImage" @click="refreshCaptcha" class="captcha-modal-img" title="点击换一张" />
-        <input v-model="captchaInput" placeholder="请输入图片中的字符" class="captcha-modal-inp" @keyup.enter="confirmCaptcha" />
+        <input
+          ref="captchaInputRef"
+          v-model="captchaInput"
+          placeholder="请输入图片中的字符"
+          class="captcha-modal-inp"
+          @keyup.enter="confirmCaptcha"
+        />
         <div class="captcha-modal-btns">
           <button class="btn-cfm" @click="confirmCaptcha">确 认</button>
           <button class="btn-cancel" @click="closeCaptchaModal">取 消</button>
@@ -73,7 +79,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, onMounted, onUnmounted, nextTick, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { registerFace, loginFace, sendVerifyCode, sendCodeWithCaptcha, verifyCode, loginAccount, registerAccount, resetPassword, getCaptcha } from '../api.js';
 
@@ -85,7 +91,7 @@ const msgType = ref('info');
 const cameraReady = ref(false);
 const codeCountdown = ref(0);
 let videoStream = null, countdownTimer = null;
-const videoRef = ref(null), canvasRef = ref(null), bgCanvas = ref(null);
+const videoRef = ref(null), canvasRef = ref(null), bgCanvas = ref(null), captchaInputRef = ref(null);
 const loginForm = ref({ username: '', password: '' });
 const regForm = ref({ username: '', email: '', code: '', password: '', confirmPassword: '' });
 const forgotForm = ref({ email: '', code: '', newPassword: '' });
@@ -113,6 +119,13 @@ function showCaptchaModal(action) {
   captchaModal.value = { show: true, action };
   refreshCaptcha();
   captchaInput.value = '';
+
+  // 自动聚焦到验证码输入框
+  nextTick(() => {
+    if (captchaInputRef.value) {
+      captchaInputRef.value.focus();
+    }
+  });
 }
 
 function closeCaptchaModal() {
@@ -132,20 +145,32 @@ async function confirmCaptcha() {
   }
 }
 
-const cameraError = ref(false);
+const cameraError = ref('');
 async function initCamera() {
+  if (!window.isSecureContext) {
+    cameraError.value = '需要 HTTPS 才能使用摄像头';
+    showMessage('摄像头需要安全上下文(HTTPS)，请通过 https:// 访问', 'error');
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    cameraError.value = '浏览器不支持摄像头';
+    showMessage('当前浏览器或环境不支持摄像头访问', 'error');
+    return;
+  }
+  stopCamera();
   try {
     videoStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' } });
-    if (videoRef.value) { videoRef.value.srcObject = videoStream; cameraReady.value = true; cameraError.value = false; }
+    if (videoRef.value) { videoRef.value.srcObject = videoStream; cameraReady.value = true; cameraError.value = ''; }
   } catch (e) {
-    cameraError.value = true;
+    cameraError.value = '摄像头不可用';
     if (e.name === 'NotAllowedError') showMessage('摄像头权限被拒绝，请在浏览器设置中允许', 'error');
     else if (e.name === 'NotFoundError') showMessage('未检测到摄像头设备', 'error');
+    else if (e.name === 'NotReadableError') showMessage('摄像头被其他程序占用', 'error');
     else showMessage('摄像头不可用：' + (e.message || '未知错误'), 'error');
   }
 }
-function stopCamera() { if (videoStream) { videoStream.getTracks().forEach(t => t.stop()); videoStream = null; } }
-function capturePhoto() {
+function stopCamera() { if (videoStream) { videoStream.getTracks().forEach(t => t.stop()); videoStream = null; cameraReady.value = false; } }
+async function capturePhoto() {
   if (!videoRef.value || !canvasRef.value) return null;
   const v = videoRef.value, c = canvasRef.value;
   c.width = v.videoWidth; c.height = v.videoHeight;
@@ -153,24 +178,42 @@ function capturePhoto() {
   return new Promise(r => c.toBlob(b => r(b ? new File([b], 'face.jpg', { type: 'image/jpeg' }) : null), 'image/jpeg', 0.8));
 }
 
-async function faceLogin() {
-  if (!cameraReady.value) { showMessage('请先点击摄像头', 'error'); return; }
+// 统一的人脸登录处理
+async function handleFaceLogin(file) {
   loading.value = true;
   try {
-    const file = await capturePhoto(); if (!file) { showMessage('拍照失败', 'error'); return; }
     const res = await loginFace(file);
-    if ((res.code === 0 || res.code === 200 || res.success) && res.data) { localStorage.setItem('token', res.data.token); localStorage.setItem('username', res.data.username); localStorage.setItem('faceId', res.data.faceId || ''); router.push('/home'); }
-    else showMessage(res.message || '识别失败', 'error');
-  } catch (e) { showMessage(e.message || '登录失败', 'error'); } finally { loading.value = false; }
+    if ((res.code === 0 || res.code === 200 || res.success) && res.data) {
+      localStorage.setItem('token', res.data.token);
+      localStorage.setItem('username', res.data.username);
+      localStorage.setItem('faceId', res.data.faceId || '');
+      router.push('/home');
+    } else {
+      showMessage(res.message || '识别失败', 'error');
+    }
+  } catch (e) {
+    showMessage(e.message || '登录失败', 'error');
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function faceLogin() {
+  if (!cameraReady.value) { await initCamera(); return; }
+  const file = await capturePhoto();
+  if (!file) { showMessage('拍照失败', 'error'); return; }
+  await handleFaceLogin(file);
 }
 
 function onFileSelect(e) {
   const file = e.target.files[0]; if (!file) return;
-  loading.value = true;
-  loginFace(file).then(res => {
-    if ((res.code === 0 || res.code === 200 || res.success) && res.data) { localStorage.setItem('token', res.data.token); localStorage.setItem('username', res.data.username); localStorage.setItem('faceId', res.data.faceId || ''); router.push('/home'); }
-    else showMessage(res.message || '识别失败', 'error');
-  }).catch(e => showMessage(e.message || '登录失败', 'error')).finally(() => loading.value = false);
+  handleFaceLogin(file);
+}
+
+async function handleAccountLogin() {
+  const { username, password } = loginForm.value;
+  if (!username || !password) { showMessage('请输入用户名和密码', 'error'); return; }
+  showCaptchaModal('login');
 }
 
 // 登录 — 弹窗验证后执行
@@ -182,7 +225,7 @@ async function doAccountLogin() {
     const res = await loginAccount(username, password, captchaId.value, captchaInput.value.trim());
     if (res.success) {
       localStorage.setItem('token', res.token); localStorage.setItem('username', res.username);
-      localStorage.setItem('userId', res.userId || ''); router.push('/home');
+      localStorage.setItem('userId', res.userId || ''); localStorage.setItem('role', res.role || 'user'); router.push('/home');
     } else { showMessage(res.message || '登录失败', 'error'); }
   } catch (e) { showMessage(e.message || '登录失败', 'error'); }
   finally { loading.value = false; }
@@ -230,6 +273,8 @@ async function doResetSubmit() {
   if (!email || !code || !newPassword) { showMessage('请填写所有项', 'error'); return; }
   loading.value = true;
   try {
+    const vr = await verifyCode(email, code);
+    if (vr.code !== 200 && !vr.success) { showMessage(vr.message || '验证码错误', 'error'); loading.value = false; return; }
     const res = await resetPassword(email, code, newPassword);
     if (res.success) { showMessage('密码重置成功', 'success'); forgotForm.value = { email: '', code: '', newPassword: '' }; mode.value = 'account'; }
     else showMessage(res.message || '重置失败', 'error');
@@ -237,7 +282,24 @@ async function doResetSubmit() {
   finally { loading.value = false; }
 }
 
-onMounted(() => { initCamera(); refreshCaptcha(); const c = bgCanvas.value; if (!c) return; const ctx = c.getContext('2d'); c.width = window.innerWidth; c.height = window.innerHeight; const dots = Array.from({length:80}, () => ({ x: Math.random()*c.width, y: Math.random()*c.height, r: Math.random()*1.6+.4, vx: (Math.random()-.5)*.35, vy: (Math.random()-.5)*.35 })); let anim; (function draw() { ctx.clearRect(0,0,c.width,c.height); for(let i=0;i<dots.length;i++){ const d=dots[i]; d.x+=d.vx; d.y+=d.vy; if(d.x<0||d.x>c.width)d.vx*=-1; if(d.y<0||d.y>c.height)d.vy*=-1; for(let j=i+1;j<dots.length;j++){ const e=dots[j]; const dx=d.x-e.x, dy=d.y-e.y; const dist=Math.sqrt(dx*dx+dy*dy); if(dist<120){ ctx.beginPath(); ctx.moveTo(d.x,d.y); ctx.lineTo(e.x,e.y); ctx.strokeStyle='rgba(34,224,255,'+(0.12*(1-dist/120))+')'; ctx.lineWidth=.6; ctx.stroke(); } } ctx.beginPath(); ctx.arc(d.x,d.y,d.r,0,Math.PI*2); ctx.fillStyle='rgba(106,240,255,.5)'; ctx.fill(); } anim=requestAnimationFrame(draw); })(); onUnmounted(() => cancelAnimationFrame(anim)); });
+// 监听模式切换，自动管理摄像头
+watch(mode, (newMode) => {
+  if (newMode === 'face') {
+    // 切换到人脸登录模式时初始化摄像头
+    initCamera();
+  } else {
+    // 切换到其他模式时停止摄像头
+    stopCamera();
+  }
+});
+
+onMounted(() => {
+  refreshCaptcha();
+  // 只有当前模式是 face 时才初始化摄像头
+  if (mode.value === 'face') {
+    initCamera();
+  }
+  const c = bgCanvas.value; if (!c) return; const ctx = c.getContext('2d'); c.width = window.innerWidth; c.height = window.innerHeight; const dots = Array.from({length:80}, () => ({ x: Math.random()*c.width, y: Math.random()*c.height, r: Math.random()*1.6+.4, vx: (Math.random()-.5)*.35, vy: (Math.random()-.5)*.35 })); let anim; (function draw() { ctx.clearRect(0,0,c.width,c.height); for(let i=0;i<dots.length;i++){ const d=dots[i]; d.x+=d.vx; d.y+=d.vy; if(d.x<0||d.x>c.width)d.vx*=-1; if(d.y<0||d.y>c.height)d.vy*=-1; for(let j=i+1;j<dots.length;j++){ const e=dots[j]; const dx=d.x-e.x, dy=d.y-e.y; const dist=Math.sqrt(dx*dx+dy*dy); if(dist<120){ ctx.beginPath(); ctx.moveTo(d.x,d.y); ctx.lineTo(e.x,e.y); ctx.strokeStyle='rgba(34,224,255,'+(0.12*(1-dist/120))+')'; ctx.lineWidth=.6; ctx.stroke(); } } ctx.beginPath(); ctx.arc(d.x,d.y,d.r,0,Math.PI*2); ctx.fillStyle='rgba(106,240,255,.5)'; ctx.fill(); } anim=requestAnimationFrame(draw); })(); onUnmounted(() => cancelAnimationFrame(anim)); });
 onUnmounted(() => { stopCamera(); if (countdownTimer) clearInterval(countdownTimer); });
 </script>
 

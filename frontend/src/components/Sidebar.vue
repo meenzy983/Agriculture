@@ -39,22 +39,32 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 const router = useRouter();
 const username = ref('');
 const clock = ref('');
 let clockTimer;
-const navItems = [
-  { path: '/home', icon: '🏠', label: '首页' },
-  { path: '/dashboard', icon: '📡', label: '数据看板' },
-  { path: '/overview', icon: '🌐', label: '大棚概览' },
-  { path: '/device-control', icon: '⚡', label: '设备控制' },
-  { path: '/device-binding', icon: '🔗', label: '设备绑定' },
-  { path: '/strategy', icon: '🧬', label: '联动策略' },
-  { path: '/linkage-log', icon: '📜', label: '联动日志' },
-  { path: '/profile', icon: '👤', label: '个人资料' },
-];
+const isAdmin = computed(() => localStorage.getItem('role') === 'admin');
+const navItems = computed(() => {
+  const items = [
+    { path: '/home', icon: '🏠', label: '首页' },
+    { path: '/dashboard', icon: '📡', label: '数据看板' },
+    { path: '/overview', icon: '🌐', label: '大棚概览' },
+    { path: '/device-control', icon: '⚡', label: '设备控制' },
+    { path: '/device-binding', icon: '🔗', label: '设备绑定' },
+    { path: '/strategy', icon: '🧬', label: '联动策略' },
+    { path: '/linkage-log', icon: '📜', label: '联动日志' },
+    { path: '/camera', icon: '📹', label: '摄像头监控' },
+    { path: '/audit-log', icon: '📋', label: '审计日志' },
+    { path: '/report', icon: '📊', label: '数据报表' },
+  ];
+  if (isAdmin.value) {
+    items.push({ path: '/admin/users', icon: '👥', label: '用户管理' });
+  }
+  items.push({ path: '/profile', icon: '👤', label: '个人资料' });
+  return items;
+});
 function logout() { localStorage.clear(); window.location.href = '/login'; }
 function tick() { clock.value = new Date().toLocaleTimeString('zh-CN', { hour12: false }); }
 onMounted(() => {
@@ -121,10 +131,6 @@ onUnmounted(() => clearInterval(clockTimer));
 .logout:hover { border-color: var(--red); color: var(--red); box-shadow: var(--glow-red); }
 
 @media (max-width: 768px) {
-  .sidebar { width: var(--sidebar-collapsed-w); }
-  .brand-text, .nav-label, .nav-arrow, .nav-section-label, .user-info, .sys-clock, .sys-row span:not(.nx-dot) { display: none; }
-  .nav-item { justify-content: center; padding: 11px; }
-  .user-bar { justify-content: center; }
-  .sys-status { padding: 8px; }
+  .sidebar { display: none; }
 }
 </style>

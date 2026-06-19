@@ -180,7 +180,7 @@ public class UserAuthService {
         sysUserMapper.insert(user);
 
         String token = JwtUtils.createToken(username, user.getId(), null);
-        return Map.of("success", true, "token", token, "username", username, "userId", user.getId());
+        return Map.of("success", true, "token", token, "username", username, "userId", user.getId(), "role", user.getRole());
     }
 
     public Map<String, Object> login(String username, String password, String captchaId, String captchaAnswer) {
@@ -227,7 +227,7 @@ public class UserAuthService {
         loginAttempts.remove(username);
         loginFailCount.remove(username);
         String token = JwtUtils.createToken(username, user.getId(), null);
-        return Map.of("success", true, "token", token, "username", username, "userId", user.getId());
+        return Map.of("success", true, "token", token, "username", username, "userId", user.getId(), "role", user.getRole());
     }
 
     private void recordFailure(String username, LoginAttempt attempt) {

@@ -9,6 +9,8 @@
       <div class="dash-controls">
         <select v-model="currentGreenhouseId" @change="refreshAll" class="nx-input sel"><option v-for="g in greenhouses" :key="g.greenhouseId" :value="g.greenhouseId">{{ g.name }}</option></select>
         <select v-model="timeRange" @change="refreshAll" class="nx-input sel"><option v-for="r in timeRanges" :key="r.value" :value="r.value">{{ r.label }}</option></select>
+        <button class="nx-btn sm" @click="exportData" title="导出CSV">📥 导出</button>
+        <button class="nx-btn sm" @click="showCompare = !showCompare" title="时段对比">📊 对比</button>
       </div>
     </section>
 
@@ -39,6 +41,8 @@
       <div class="ctrls">
         <select v-model="currentGreenhouseId" @change="refreshAll" class="nx-input sel"><option v-for="g in greenhouses" :key="g.greenhouseId" :value="g.greenhouseId">{{ g.name }}</option></select>
         <select v-model="timeRange" @change="refreshAll" class="nx-input sel"><option v-for="r in timeRanges" :key="r.value" :value="r.value">{{ r.label }}</option></select>
+        <button class="nx-btn sm" @click="exportData" title="导出CSV">📥 导出</button>
+        <button class="nx-btn sm" @click="showCompare = !showCompare" title="时段对比">📊 对比</button>
       </div>
     </div>
 
@@ -55,6 +59,38 @@
       <div class="chart-panel nx-panel"><div class="nx-hdr"><span>光照趋势</span></div><div id="ch-light" class="ch"></div></div>
       <div class="chart-panel nx-panel"><div class="nx-hdr"><span>设备状态</span></div><div id="ch-dev" class="ch"></div></div>
     </div>
+
+    <!-- 历史对比面板 -->
+    <div v-if="showCompare" class="compare-panel nx-panel" style="margin-top:var(--space-md)">
+      <div class="nx-scanline"></div>
+      <div class="nx-hdr"><span>📊 时段对比</span><small>COMPARE</small></div>
+      <div class="compare-form">
+        <div class="compare-col">
+          <label>A 时段</label>
+          <input v-model="compare.a.start" type="datetime-local" class="nx-input" />
+          <span class="compare-arrow">→</span>
+          <input v-model="compare.a.end" type="datetime-local" class="nx-input" />
+        </div>
+        <div class="compare-col">
+          <label>B 时段</label>
+          <input v-model="compare.b.start" type="datetime-local" class="nx-input" />
+          <span class="compare-arrow">→</span>
+          <input v-model="compare.b.end" type="datetime-local" class="nx-input" />
+        </div>
+        <button class="nx-btn" @click="runCompare">对比</button>
+      </div>
+      <div v-if="compareResult" class="compare-result">
+        <table class="nx-table">
+          <thead><tr><th>指标</th><th>A 时段均值</th><th>B 时段均值</th><th>差异</th></tr></thead>
+          <tbody>
+            <tr><td>🌡 温度</td><td>{{ fmt(compareResult.tempA) }}°</td><td>{{ fmt(compareResult.tempB) }}°</td><td :class="diffClass(compareResult.tempB - compareResult.tempA)">{{ diffFmt(compareResult.tempB - compareResult.tempA) }}°</td></tr>
+            <tr><td>💧 湿度</td><td>{{ fmt(compareResult.humA) }}%</td><td>{{ fmt(compareResult.humB) }}%</td><td :class="diffClass(compareResult.humB - compareResult.humA)">{{ diffFmt(compareResult.humB - compareResult.humA) }}%</td></tr>
+            <tr><td>☀ 光照</td><td>{{ fmt(compareResult.lightA) }}</td><td>{{ fmt(compareResult.lightB) }}</td><td :class="diffClass(compareResult.lightB - compareResult.lightA)">{{ diffFmt(compareResult.lightB - compareResult.lightA) }}</td></tr>
+            <tr><td>🌱 土壤</td><td>{{ fmt(compareResult.soilA) }}%</td><td>{{ fmt(compareResult.soilB) }}%</td><td :class="diffClass(compareResult.soilB - compareResult.soilA)">{{ diffFmt(compareResult.soilB - compareResult.soilA) }}%</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -62,18 +98,74 @@
 import { ref, onMounted, onUnmounted, watch, computed } from 'vue';
 import * as echarts from 'echarts';
 import { getSensorData, getHistoryData } from '../api.js';
+import { getExportUrl } from '../api.js';
 import { useGreenhouse } from '../composables/useGreenhouse.js';
 import { useUiMode } from '../composables/useUiMode';
 import { sensorWS, normalizeData } from '../utils/websocket.js';
 
 const { isCommandMode } = useUiMode();
 
-const { greenhouses, currentGreenhouseId } = useGreenhouse();
+const { greenhouses, currentGreenhouseId, initGreenhouseSelect } = useGreenhouse();
 const timeRanges = [{ value: '1h', label: '1小时' }, { value: '6h', label: '6小时' }, { value: '24h', label: '24小时' }, { value: '7d', label: '7天' }];
 const timeRange = ref('6h');
 const updateTime = ref('--');
 const rt = ref({});
 const avg = ref({ temp: null, hum: null, light: null, soil: null });
+const wsConnected = ref(false);
+const lastWsUpdate = ref(0);
+const WS_UPDATE_COOLDOWN = 5000;
+let isDestroyed = false;
+let refreshTimer = null;
+let httpPollingTimer = null;
+let charts = {};
+
+// 数据导出
+function exportData() {
+  if (!currentGreenhouseId.value) return;
+  const hours = { '1h': 1, '6h': 6, '24h': 24, '7d': 168 };
+  const now = new Date();
+  const start = new Date(now.getTime() - (hours[timeRange.value] || 6) * 3600 * 1000);
+  const url = getExportUrl(currentGreenhouseId.value, start.toISOString(), now.toISOString(), 'csv');
+  const token = localStorage.getItem('token');
+  const link = document.createElement('a');
+  link.href = url + (token ? `&token=${encodeURIComponent(token)}` : '');
+  link.download = `sensor_${currentGreenhouseId.value}_${timeRange.value}.csv`;
+  link.click();
+}
+
+// 历史对比
+const showCompare = ref(false);
+const compare = ref({
+  a: { start: '', end: '' },
+  b: { start: '', end: '' }
+});
+const compareResult = ref(null);
+
+function diffFmt(v) { return v != null && !isNaN(v) ? (v > 0 ? '+' : '') + v.toFixed(1) : '--'; }
+function diffClass(v) {
+  if (v == null || isNaN(v)) return '';
+  return v > 0 ? 'diff-up' : v < 0 ? 'diff-down' : '';
+}
+
+async function runCompare() {
+  const { a, b } = compare.value;
+  if (!a.start || !a.end || !b.start || !b.end) return;
+  try {
+    const [resA, resB] = await Promise.all([
+      getHistoryData(currentGreenhouseId.value, a.start, a.end, 'hour'),
+      getHistoryData(currentGreenhouseId.value, b.start, b.end, 'hour')
+    ]);
+    const dataA = resA?.data || [], dataB = resB?.data || [];
+    compareResult.value = {
+      tempA: avgOf(dataA, 'avg_temperature'), tempB: avgOf(dataB, 'avg_temperature'),
+      humA: avgOf(dataA, 'avg_humidity'), humB: avgOf(dataB, 'avg_humidity'),
+      lightA: avgOf(dataA, 'avg_light') || avgOf(dataA, 'avg_luminance'),
+      lightB: avgOf(dataB, 'avg_light') || avgOf(dataB, 'avg_luminance'),
+      soilA: avgOf(dataA, 'avg_soil_moisture'), soilB: avgOf(dataB, 'avg_soil_moisture'),
+    };
+  } catch (e) { console.error(e); }
+}
+
 const insightText = computed(() => {
   const temp = Number(rt.value.Temperature);
   const hum = Number(rt.value.Humidity);
@@ -81,7 +173,6 @@ const insightText = computed(() => {
   if (!Number.isNaN(hum) && (hum > 88 || hum < 35)) return '湿度需要关注';
   return '环境处于可控区间';
 });
-let charts = {}, refreshTimer;
 
 function fmt(v) { return v != null && !isNaN(v) ? Number(v).toFixed(1) : '--'; }
 function avgOf(arr, k) { const vs = arr.map(d => d[k]).filter(v => v != null && !isNaN(v)); return vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null; }
@@ -93,30 +184,45 @@ const axisStyle = {
   splitLine: { lineStyle: { color: 'rgba(80,140,230,.08)' } },
 };
 
+const toolboxConfig = {
+  show: true,
+  right: 12,
+  top: 4,
+  feature: {
+    saveAsImage: { title: '保存图片', pixelRatio: 2 },
+    dataView: { title: '数据视图', lang: ['数据视图', '关闭', '刷新'], readOnly: true },
+  },
+  iconStyle: { borderColor: '#5d6f96' },
+  emphasis: { iconStyle: { borderColor: '#22e0ff' } },
+};
+
 function initCharts() {
   ['ch-temp','ch-hum','ch-light','ch-dev'].forEach(id => {
     const el = document.getElementById(id); if (!el) return;
     const c = echarts.init(el, 'dark', { renderer: 'canvas' });
     if (id === 'ch-dev') {
-      c.setOption({ backgroundColor: 'transparent', grid: { top: 10, right: 24, bottom: 28, left: 80 }, xAxis: { type: 'value', min: 0, max: 1, ...axisStyle }, yAxis: { type: 'category', data: [], ...axisStyle }, series: [{ type: 'bar', barWidth: 18, data: [] }] });
+      c.setOption({ backgroundColor: 'transparent', toolbox: toolboxConfig, grid: { top: 36, right: 24, bottom: 28, left: 80 }, xAxis: { type: 'value', min: 0, max: 1, ...axisStyle }, yAxis: { type: 'category', data: [], ...axisStyle }, series: [{ type: 'bar', barWidth: 18, data: [] }] });
     } else {
-      c.setOption({ backgroundColor: 'transparent', grid: { top: 10, right: 24, bottom: 28, left: 52 }, xAxis: { type: 'time', ...axisStyle }, yAxis: { type: 'value', ...axisStyle }, series: [{ type: 'line', smooth: true, symbol: 'none', data: [] }] });
+      c.setOption({ backgroundColor: 'transparent', toolbox: toolboxConfig, grid: { top: 36, right: 24, bottom: 28, left: 52 }, xAxis: { type: 'time', ...axisStyle }, yAxis: { type: 'value', ...axisStyle }, series: [{ type: 'line', smooth: true, symbol: 'none', data: [] }] });
     }
     charts[id] = c;
   });
 }
 
 async function refreshRealtime() {
-  if (!currentGreenhouseId.value) return;
+  if (!currentGreenhouseId.value || isDestroyed) return;
+  // 如果WebSocket连接正常且最近更新在冷却时间内，跳过HTTP请求
+  if (wsConnected.value && Date.now() - lastWsUpdate.value < WS_UPDATE_COOLDOWN) return;
+
   try {
     const r = await getSensorData(currentGreenhouseId.value);
-    if (r?.data) rt.value = r.data;
-    updateTime.value = new Date().toLocaleTimeString();
+    if (r?.data && !isDestroyed) rt.value = r.data;
+    if (!isDestroyed) updateTime.value = new Date().toLocaleTimeString();
   } catch {}
 }
 
 async function refreshHistory() {
-  if (!currentGreenhouseId.value) return;
+  if (!currentGreenhouseId.value || isDestroyed) return;
   try {
     const intervals = { '1h': '5m', '6h': '30m', '24h': 'hour', '7d': 'day' };
     const hours = { '1h': 1, '6h': 6, '24h': 24, '7d': 168 };
@@ -124,9 +230,9 @@ async function refreshHistory() {
     const start = new Date(now.getTime() - hours[timeRange.value] * 3600 * 1000);
     const res = await getHistoryData(currentGreenhouseId.value, start.toISOString(), now.toISOString(), intervals[timeRange.value] || 'hour');
     const data = res?.data;
-    if (!data?.length) return;
+    if (!data?.length || isDestroyed) return;
 
-    avg.value = { temp: avgOf(data, 'avg_temperature'), hum: avgOf(data, 'avg_humidity'), light: avgOf(data, 'avg_light') || avgOf(data, 'avg_luminance'), soil: avgOf(data, 'avg_soil_moisture') };
+    if (!isDestroyed) avg.value = { temp: avgOf(data, 'avg_temperature'), hum: avgOf(data, 'avg_humidity'), light: avgOf(data, 'avg_light') || avgOf(data, 'avg_luminance'), soil: avgOf(data, 'avg_soil_moisture') };
 
     const colors = { 'ch-temp': '#ff476b', 'ch-hum': '#22e0ff', 'ch-light': '#ffd84d' };
     ['ch-temp','ch-hum','ch-light'].forEach(id => {
@@ -139,7 +245,7 @@ async function refreshHistory() {
     });
 
     // 设备状态图
-    if (charts['ch-dev'] && rt.value) {
+    if (charts['ch-dev'] && rt.value && !isDestroyed) {
       const devs = [
         { name: '补光灯', on: rt.value.LightStatus === 'ON' || rt.value.LightStatus === 1 },
         { name: '风扇', on: rt.value.MotorStatus === 'ON' || rt.value.MotorStatus === 1 },
@@ -153,25 +259,64 @@ async function refreshHistory() {
 
 async function refreshAll() { await Promise.all([refreshRealtime(), refreshHistory()]); }
 
+// 清理图表资源
+function disposeCharts() {
+  Object.values(charts).forEach(c => {
+    if (c) {
+      c.dispose();
+      c = null;
+    }
+  });
+  charts = {};
+}
+
 onMounted(async () => {
   await new Promise(r => setTimeout(r, 150));
+  await initGreenhouseSelect();
   initCharts();
   await refreshAll();
 
-  // WebSocket 实时推送
+  // WebSocket 实时推送（如果连上了就用，没连上也不影响）
   sensorWS.onData(raw => {
-    const data = normalizeData(raw);
+    if (isDestroyed) return;
+    const d = raw && raw.type === 'sensor_data' && raw.data ? raw.data : raw;
+    const data = normalizeData(d);
     if (!data) return;
+    wsConnected.value = true;
     rt.value = data;
     updateTime.value = new Date().toLocaleTimeString();
   });
   sensorWS.connect(currentGreenhouseId.value);
 
+  // HTTP 轮询兜底：实时数据每 5 秒刷新一次（ngrok WS 不稳定时自动生效）
+  httpPollingTimer = setInterval(refreshRealtime, 5000);
+
   refreshTimer = setInterval(refreshHistory, 30000);
   window.addEventListener('resize', () => Object.values(charts).forEach(c => c?.resize()));
+
+  // 首次加载后等 WS 3 秒，没通就标记为未连接（不影响 HTTP 轮询）
+  setTimeout(() => {
+    if (!wsConnected.value && !isDestroyed) {
+      console.log('[Dashboard] WS not connected, using HTTP polling');
+    }
+  }, 3000);
 });
-onUnmounted(() => { sensorWS.disconnect(); clearInterval(refreshTimer); Object.values(charts).forEach(c => c?.dispose()); });
-watch(currentGreenhouseId, (id) => { if (id) sensorWS.connect(id); refreshAll(); });
+
+onUnmounted(() => {
+  isDestroyed = true;
+  sensorWS.disconnect();
+  if (refreshTimer) clearInterval(refreshTimer);
+  if (httpPollingTimer) clearInterval(httpPollingTimer);
+  disposeCharts();
+  window.removeEventListener('resize', () => Object.values(charts).forEach(c => c?.resize()));
+});
+
+watch(currentGreenhouseId, (id) => {
+  if (id && !isDestroyed) {
+    sensorWS.connect(id);
+    refreshAll();
+  }
+});
 watch(timeRange, () => refreshHistory());
 </script>
 
@@ -223,6 +368,22 @@ watch(timeRange, () => refreshHistory());
 .chart-grid { display:grid; grid-template-columns:1fr 1fr; gap:var(--space-md); }
 .chart-panel { padding:var(--space-md) var(--space-lg) var(--space-lg); }
 .ch { width:100%; height:280px; }
+.sm { padding: 6px 14px; font-size: .78rem; }
+
+/* 对比面板 */
+.compare-panel { padding: var(--space-lg); }
+.compare-form { display: flex; gap: var(--space-md); flex-wrap: wrap; align-items: flex-end; }
+.compare-col { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.compare-col label { font-size: .7rem; color: var(--text-muted); font-family: var(--font-mono); width: 100%; }
+.compare-col input { min-width: 160px; }
+.compare-arrow { color: var(--cyan); font-family: var(--font-mono); }
+.compare-result { margin-top: var(--space-md); overflow-x: auto; }
+.nx-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.nx-table th { text-align: left; padding: 10px 12px; color: var(--text-muted); font-family: var(--font-mono); font-size: .7rem; text-transform: uppercase; letter-spacing: 1px; border-bottom: 1px solid var(--border); }
+.nx-table td { padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,.04); color: var(--text-dim); font-family: var(--font-mono); }
+.diff-up { color: var(--red); }
+.diff-down { color: var(--green); }
+
 @media (max-width:980px) { .command-metrics{grid-template-columns:1fr 1fr;} .analysis-layout{grid-template-columns:1fr;} .dash-hero{align-items:flex-start;flex-direction:column;} }
-@media (max-width:768px) { .stat-row{grid-template-columns:1fr 1fr;} .chart-grid{grid-template-columns:1fr;} .command-metrics{grid-template-columns:1fr;} }
+@media (max-width:768px) { .stat-row{grid-template-columns:1fr 1fr;} .chart-grid{grid-template-columns:1fr;} .command-metrics{grid-template-columns:1fr;} .compare-form{flex-direction:column;} .compare-col{width:100%;} }
 </style>

@@ -15,6 +15,8 @@ public class SysUser {
     private String nickname;
     private String role;
     private Integer isActive;
+    private LocalDateTime scheduledTime;
+    private Integer scheduledAction;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }

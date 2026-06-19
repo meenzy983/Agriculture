@@ -39,6 +39,8 @@
             <line x1="12" y1="19" x2="12" y2="23" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
           </svg>
         </button>
+        <button class="file-upload-btn" @click="$refs.fileInput.click()" title="上传文档/图片">📎</button>
+        <input ref="fileInput" type="file" accept="image/*,.pdf,.doc,.docx,.txt,.xlsx,.xls,.csv" hidden @change="onFileSelect" />
         <input v-model="input" @keyup.enter="send" :placeholder="awake ? '语音输入中...' : '输入问题...'" :disabled="loading" />
         <button class="send-btn" @click="send" :disabled="loading||!input.trim()">发送</button>
       </div>
@@ -179,6 +181,10 @@ function handleMsg(e) {
 
 function startMic() {
   if (mediaStream) return // 已在捕获中，避免重复
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    msgs.value.push({ role: 'assistant', text: '麦克风需要 HTTPS 安全环境才能使用', time: now() }); scroll()
+    return
+  }
   navigator.mediaDevices.getUserMedia({ audio: { sampleRate: 44100, channelCount: 1, echoCancellation: true, noiseSuppression: true } })
     .then(stream => {
       mediaStream = stream; audioCtx = new AudioContext({ sampleRate: 44100 })
@@ -192,7 +198,10 @@ function startMic() {
         ws.send(i16.buffer)
       }
       src.connect(scriptNode); scriptNode.connect(audioCtx.destination)
-    }).catch(() => {})
+    }).catch(e => {
+      const reason = e?.name === 'NotAllowedError' ? '麦克风权限被拒绝' : e?.name === 'NotFoundError' ? '未检测到麦克风' : '麦克风不可用'
+      msgs.value.push({ role: 'assistant', text: reason + '，请检查浏览器权限设置', time: now() }); scroll()
+    })
 }
 function stopMic() {
   if (scriptNode) { scriptNode.disconnect(); scriptNode = null }
@@ -252,6 +261,33 @@ async function send() {
 // --- Utils ---
 function scroll() { nextTick(() => { if (msgRef.value) msgRef.value.scrollTop = msgRef.value.scrollHeight }) }
 function now() { return new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) }
+
+// --- File Upload ---
+const fileInput = ref(null)
+const uploading = ref(false)
+
+async function onFileSelect(e) {
+  const file = e.target.files[0]; if (!file) return
+  const maxSize = 20 * 1024 * 1024
+  if (file.size > maxSize) { msgs.value.push({ role: 'assistant', text: `文件过大（最大 20MB）`, time: now() }); scroll(); return }
+  msgs.value.push({ role: 'user', text: `📎 ${file.name}`, time: now() }); scroll()
+  uploading.value = true
+  try {
+    const formData = new FormData(); formData.append('file', file)
+    const r = await fetch('/api/agent/upload', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + localStorage.getItem('token') },
+      body: formData
+    })
+    const d = await r.json()
+    const reply = d?.data?.text || d?.data?.result || d?.message || '已收到文件，正在处理...'
+    msgs.value.push({ role: 'assistant', text: reply, time: now() })
+  } catch (e) {
+    msgs.value.push({ role: 'assistant', text: '文件上传失败：' + e.message, time: now() })
+  }
+  uploading.value = false; scroll()
+  e.target.value = ''
+}
 
 // --- Drag ---
 let dragging = false, ox = 0, oy = 0
@@ -333,6 +369,13 @@ onUnmounted(() => {
 .time { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); }
 
 .chat-input { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--border); flex-shrink: 0; align-items: center; }
+.file-upload-btn {
+  width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border-strong);
+  background: var(--bg-input); color: var(--text-dim); cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.2s; flex-shrink: 0; font-size: 16px;
+}
+.file-upload-btn:hover { border-color: var(--cyan); color: var(--cyan); }
 .mic-toggle {
   width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--border-strong);
   background: var(--bg-input); color: var(--cyan); cursor: pointer;

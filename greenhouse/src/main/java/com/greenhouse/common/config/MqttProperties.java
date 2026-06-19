@@ -16,7 +16,7 @@ public class MqttProperties {
 
     @Data
     public static class Topics {
-        private String data = "device+/data";
+        private String data = "greenhouse/+/data";
         private String control = "device/command";
     }
 }
