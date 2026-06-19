@@ -35,7 +35,7 @@ public final class DeviceTopicUtil {
     }
 
     public static String buildCommandTopic(String greenhouseIdOrDeviceName) {
-        return normalizeDeviceName(greenhouseIdOrDeviceName) + "/command";
+        return "greenhouse/" + normalizeDeviceName(greenhouseIdOrDeviceName) + "/command";
     }
 
     public static boolean sameDevice(String left, String right) {
