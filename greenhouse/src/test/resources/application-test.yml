@@ -49,6 +49,8 @@ logging:
 rate-limit:
   enabled: false
 
-# 禁用邮箱验证码（测试不需要）
+# 禁用图形验证码与邮箱验证码（测试不需要）
+captcha:
+  enabled: false
 auth:
   require-email-verification: false

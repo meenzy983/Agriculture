@@ -1,4 +1,4 @@
-package com.greenhouse.entity; // 请替换为你实际的包名
+package com.greenhouse.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
@@ -8,7 +8,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 @Data
-@TableName("face_info") // 对应 MySQL 里的表名
+@TableName("face_info")
 public class FaceInfo {
 
     @TableId(type = IdType.AUTO)
