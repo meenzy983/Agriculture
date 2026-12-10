@@ -1,5 +1,11 @@
 server:
   port: 8080
+  tomcat:
+    threads:
+      max: 32
+      min-spare: 4
+    max-connections: 500
+    accept-count: 50
   ssl:
     enabled: true
     key-store: file:/app/certs/greenhouse.p12
@@ -17,6 +23,11 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME:root}
     password: ${SPRING_DATASOURCE_PASSWORD:change_me}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 6
+      minimum-idle: 2
+      idle-timeout: 300000
+      max-lifetime: 1200000
   application:
     name: greenhouse
   output:
@@ -54,10 +65,14 @@ logging:
   pattern:
     console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
 
+# 内置轻量级 AI 智能体（兼容 OpenAI / DeepSeek / 通义千问等 API，离线自动降级本地语义引擎）
 agent:
-  base-url: ${AGENT_BASE_URL:http://127.0.0.1:3001}
-  app-id: ${AGENT_APP_ID:}
-  api-key: ${AGENT_API_KEY:}
+  api-url: ${LLM_API_URL:https://api.deepseek.com/v1}
+  api-key: ${LLM_API_KEY:}
+  model: ${LLM_MODEL:deepseek-chat}
+
+sensor:
+  retention-days: ${SENSOR_RETENTION_DAYS:30}
 
 cors:
   allowed-origins: ${CORS_ALLOWED_ORIGINS:https://localhost:8090,https://127.0.0.1:8090}
@@ -86,7 +101,7 @@ vosk:
     encoder: ${VOSK_ASR_ENCODER:/models/asr/encoder.onnx}
     decoder: ${VOSK_ASR_DECODER:/models/asr/decoder.onnx}
     tokens: ${VOSK_ASR_TOKENS:/models/asr/tokens.txt}
-    num-threads: 4
+    num-threads: 2
     sample-rate: 16000
 
   tts:
@@ -97,7 +112,7 @@ vosk:
     lexicon-path: ${VOSK_TTS_LEXICON_PATH:/models/tts/tts-models/lexicon.txt}
     tokens-path: ${VOSK_TTS_TOKENS_PATH:/models/tts/tts-models/tokens.txt}
     lib-path: ${VOSK_TTS_LIB_PATH:/models/tts/tts-models}
-    num-threads: 4
+    num-threads: 2
     speaker-id: 0
     output-dir: ${VOSK_TTS_OUTPUT_DIR:/tmp/tts-output}
 
@@ -110,11 +125,9 @@ vosk:
     keywords: ${VOSK_WAKEWORD_KEYWORDS:/models/wakeword/keywords.txt}
     num-threads: 1
 
-# 算术验证码（自托管，零成本）
 captcha:
   enabled: ${CAPTCHA_ENABLED:true}
 
-# SpringDoc OpenAPI (Swagger UI)
 springdoc:
   api-docs:
     path: /v3/api-docs
@@ -122,10 +135,3 @@ springdoc:
     path: /swagger-ui.html
     tags-sorter: alpha
     operations-sorter: alpha
-
-# TimescaleDB 时序数据源（HikariCP 属性名：jdbc-url, username, password, driver-class-name）
-tsdb:
-  jdbc-url: ${TSDB_URL:jdbc:postgresql://127.0.0.1:5433/greenhouse_ts}
-  username: ${TSDB_USER:greenhouse}
-  password: ${TSDB_PASSWORD:change_me}
-  driver-class-name: org.postgresql.Driver

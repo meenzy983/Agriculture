@@ -1,140 +1,240 @@
 <template>
-  <div class="binding-page nx-enter">
-    <h2 class="nx-title">🔗 设备绑定</h2>
-
-    <div class="nx-panel panel">
-      <div class="nx-hdr"><span>绑定新设备</span></div>
-      <form @submit.prevent="bind" class="bind-form">
-        <div class="form-row">
-          <input v-model="form.deviceId" placeholder="设备ID" class="nx-input" required />
-          <div class="gh-select">
-            <span class="sel-label">大棚</span>
-            <select v-model="form.greenhouseId" class="nx-input" required>
-              <option value="">选择大棚</option>
-              <option v-for="g in greenhouses" :key="g.greenhouseId" :value="g.greenhouseId">{{ g.name }} ({{ g.greenhouseId }})</option>
-            </select>
+  <div class="vd-page">
+    <!-- New Device Binding Form Card -->
+    <section class="vd-card vd-card-pad">
+      <div class="vd-card-header">
+        <div>
+          <div class="vd-card-title">
+            <UiIcon name="link" :size="17" />
+            <span>绑定新采集节点或执行网关</span>
           </div>
-          <select v-model="form.deviceType" class="nx-input"><option value="sensor">sensor</option><option value="actuator">actuator</option></select>
-          <input v-model="form.name" placeholder="名称" class="nx-input flex-2" required />
+          <div class="vd-card-sub">将 MQTT 物理设备标识映射至所属温室舱室，支持自动入库与联动控制</div>
         </div>
-        <button class="nx-btn bind-btn">▶ 绑 定</button>
-      </form>
-    </div>
+      </div>
 
-    <div class="nx-panel panel">
-      <div class="nx-hdr"><span>已绑定设备</span><span class="count">{{ devices.length }} BOUND</span></div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>设备ID</th><th>大棚</th><th>类型</th><th>名称</th><th>绑定时间</th><th></th></tr></thead>
+      <form @submit.prevent="bind" class="bind-grid">
+        <div class="vd-field">
+          <label class="vd-label">物理设备 ID</label>
+          <input
+            v-model="form.deviceId"
+            class="vd-input mono"
+            placeholder="如 device 或 sensor_02"
+            required
+          />
+        </div>
+
+        <div class="vd-field">
+          <label class="vd-label">所属温室舱室</label>
+          <select v-model="form.greenhouseId" class="vd-select" required>
+            <option value="" disabled>请选择目标温室</option>
+            <option v-for="g in greenhouses" :key="g.greenhouseId" :value="g.greenhouseId">
+              {{ g.name }} ({{ g.greenhouseId }})
+            </option>
+          </select>
+        </div>
+
+        <div class="vd-field">
+          <label class="vd-label">节点类型</label>
+          <select v-model="form.deviceType" class="vd-select">
+            <option value="sensor">传感器网关 (sensor)</option>
+            <option value="actuator">执行控制器 (actuator)</option>
+          </select>
+        </div>
+
+        <div class="vd-field">
+          <label class="vd-label">设备显示名称</label>
+          <input
+            v-model="form.name"
+            class="vd-input"
+            placeholder="如 1号棚综合微气候站"
+            required
+          />
+        </div>
+
+        <div class="bind-submit">
+          <button type="submit" class="vd-btn vd-btn-primary">
+            <UiIcon name="plus" :size="15" />
+            <span>确认绑定</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Bound Devices Table -->
+    <section class="vd-card vd-card-pad">
+      <div class="vd-card-header">
+        <div class="vd-card-title">
+          <span>已绑定拓扑清单</span>
+          <span class="vd-badge vd-badge-neutral num">{{ devices.length }} 台设备</span>
+        </div>
+        <button class="vd-btn vd-btn-ghost vd-btn-sm" @click="refreshDevices">
+          <UiIcon name="refresh" :size="14" />
+          <span>刷新列表</span>
+        </button>
+      </div>
+
+      <div class="vd-table-wrap">
+        <table class="vd-table">
+          <thead>
+            <tr>
+              <th>设备唯一标识</th>
+              <th>归属温室</th>
+              <th>节点类型</th>
+              <th>显示名称</th>
+              <th>绑定日期</th>
+              <th style="text-align: right">操作</th>
+            </tr>
+          </thead>
           <tbody>
             <tr v-for="d in devices" :key="d.deviceId">
-              <td><code>{{ d.deviceId }}</code></td>
-              <td>{{ d.greenhouseId }}</td>
-              <td><span class="nx-tag">{{ d.deviceType }}</span></td>
-              <td>{{ d.name }}</td>
-              <td class="dim">{{ formatTime(d.createTime) }}</td>
-              <td><button class="nx-btn-danger" @click="unbind(d.deviceId)">解绑</button></td>
+              <td><code class="id-chip mono">{{ d.deviceId }}</code></td>
+              <td class="mono">{{ d.greenhouseId }}</td>
+              <td>
+                <span
+                  class="vd-badge"
+                  :class="d.deviceType === 'actuator' ? 'vd-badge-info' : 'vd-badge-success'"
+                >
+                  {{ d.deviceType === 'actuator' ? '执行节点' : '传感节点' }}
+                </span>
+              </td>
+              <td style="font-weight: 600">{{ d.name }}</td>
+              <td class="num" style="color: var(--text-tertiary)">{{ formatTime(d.createTime) }}</td>
+              <td style="text-align: right">
+                <button class="vd-btn vd-btn-danger vd-btn-sm" @click="confirmUnbind = d">
+                  解绑
+                </button>
+              </td>
             </tr>
-            <tr v-if="!devices.length"><td colspan="6" class="nx-empty">暂无绑定设备</td></tr>
+            <tr v-if="!devices.length">
+              <td colspan="6" class="vd-empty">当前暂无已绑定的物理设备节点</td>
+            </tr>
           </tbody>
         </table>
+      </div>
+    </section>
+
+    <!-- Unbind Confirmation Modal -->
+    <div v-if="confirmUnbind" class="vd-modal-backdrop" @click.self="confirmUnbind = null">
+      <div class="vd-modal">
+        <h3 class="vd-modal-title">确认解除设备绑定？</h3>
+        <p class="vd-modal-desc">
+          解绑设备 <code class="mono">{{ confirmUnbind.deviceId }}</code>（{{ confirmUnbind.name }}）后，该节点上报的报文将不再关联至温室 <code class="mono">{{ confirmUnbind.greenhouseId }}</code>。
+        </p>
+        <div style="display: flex; justify-content: flex-end; gap: 10px">
+          <button class="vd-btn vd-btn-secondary" @click="confirmUnbind = null">取消</button>
+          <button class="vd-btn vd-btn-danger" @click="executeUnbind">确认解绑</button>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue';
-import { getDeviceList, bindDevice, unbindDevice, fetchGreenhouses } from '../api.js';
+import { ref, onMounted } from 'vue'
+import { getDeviceList, bindDevice, unbindDevice, fetchGreenhouses } from '../api.js'
+import UiIcon from './UiIcon.vue'
+import { useToast } from '../composables/useToast.js'
 
-const devices = ref([]);
-const greenhouses = ref([]);
-const form = ref({ deviceId: '', greenhouseId: '', deviceType: 'sensor', name: '' });
+const toast = useToast()
+const devices = ref([])
+const greenhouses = ref([])
+const confirmUnbind = ref(null)
+const form = ref({ deviceId: '', greenhouseId: '', deviceType: 'sensor', name: '' })
 
-// 格式化时间
 function formatTime(timeStr) {
-  if (!timeStr) return '--';
-  try {
-    const date = new Date(timeStr);
-    if (isNaN(date.getTime())) return timeStr;
-    return date.toLocaleDateString('zh-CN', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    });
-  } catch {
-    return timeStr;
-  }
+  if (!timeStr) return '--'
+  return String(timeStr).replace('T', ' ').substring(0, 16)
 }
 
 async function refreshDevices() {
   try {
-    const res = await getDeviceList();
-    devices.value = res?.data || [];
-  } catch (e) {
-    console.error('获取设备列表失败:', e);
-    devices.value = [];
+    const res = await getDeviceList()
+    devices.value = res?.data || []
+  } catch {
+    devices.value = []
   }
 }
 
 async function refreshGreenhouses() {
   try {
-    greenhouses.value = await fetchGreenhouses();
-  } catch (e) {
-    console.error('获取大棚列表失败:', e);
-    greenhouses.value = [];
+    greenhouses.value = await fetchGreenhouses()
+    if (greenhouses.value.length && !form.value.greenhouseId) {
+      form.value.greenhouseId = greenhouses.value[0].greenhouseId
+    }
+  } catch {
+    greenhouses.value = []
   }
 }
 
 async function bind() {
   if (!form.value.greenhouseId) {
-    alert('请选择大棚');
-    return;
+    toast.info('请选择目标温室舱室')
+    return
   }
-
   try {
-    await bindDevice(form.value.deviceId, form.value.greenhouseId, form.value.deviceType, form.value.name, '');
-    form.value = { deviceId: '', greenhouseId: '', deviceType: 'sensor', name: '' };
-    await refreshDevices();
+    await bindDevice(
+      form.value.deviceId.trim(),
+      form.value.greenhouseId,
+      form.value.deviceType,
+      form.value.name.trim(),
+      ''
+    )
+    toast.success(`设备「${form.value.name}」绑定成功`)
+    form.value.deviceId = ''
+    form.value.name = ''
+    await refreshDevices()
   } catch (e) {
-    alert('绑定失败: ' + e.message);
+    toast.error('绑定失败：' + e.message)
   }
 }
 
-async function unbind(id) {
-  if (!confirm('确认解绑设备 ' + id + ' ?')) return;
+async function executeUnbind() {
+  if (!confirmUnbind.value) return
+  const target = confirmUnbind.value
   try {
-    await unbindDevice(id);
-    await refreshDevices();
+    await unbindDevice(target.deviceId)
+    toast.success(`已解除设备 ${target.deviceId} 绑定`)
+    confirmUnbind.value = null
+    await refreshDevices()
   } catch (e) {
-    alert('解绑失败: ' + e.message);
+    toast.error('解绑失败：' + e.message)
   }
 }
 
-onMounted(async () => {
-  await Promise.all([refreshDevices(), refreshGreenhouses()]);
-});
+onMounted(() => {
+  Promise.all([refreshDevices(), refreshGreenhouses()])
+})
 </script>
 
 <style scoped>
-.binding-page { max-width: 1200px; }
-.panel { padding: var(--space-md) var(--space-lg) var(--space-lg); margin-bottom: var(--space-lg); }
-.count { font-size: .6rem; color: var(--text-muted); }
-.bind-form { display: flex; flex-direction: column; gap: 12px; }
-.form-row { display: flex; gap: 10px; flex-wrap: wrap; }
-.form-row .nx-input { flex: 1; min-width: 130px; }
-.flex-2 { flex: 2 !important; }
-.gh-select { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 200px; }
-.sel-label { font-family: var(--font-mono); font-size: .74rem; color: var(--text-dim); }
-.gh-select select { width: 100%; }
-.bind-btn { align-self: flex-start; }
+.bind-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr 1fr 1.3fr auto;
+  gap: 12px;
+  align-items: end;
+}
 
-.table-wrap { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; }
-th { text-align: left; padding: 11px 14px; font-size: .66rem; color: var(--text-muted); font-family: var(--font-mono); letter-spacing: 1.5px; text-transform: uppercase; border-bottom: 1px solid var(--border-strong); }
-td { padding: 12px 14px; font-size: .85rem; border-bottom: 1px solid var(--border); }
-tbody tr { transition: background .15s; }
-tbody tr:hover { background: rgba(34,224,255,.03); }
-td.dim { color: var(--text-muted); font-family: var(--font-mono); font-size: .78rem; }
-code { background: var(--bg-input); padding: 3px 9px; border-radius: 5px; font-size: .78rem; font-family: var(--font-mono); color: var(--cyan); border: 1px solid var(--border); }
+.id-chip {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  color: var(--accent);
+}
+
+@media (max-width: 1020px) {
+  .bind-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .bind-submit {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 600px) {
+  .bind-grid {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

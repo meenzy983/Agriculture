@@ -47,6 +47,9 @@ public class TtsConfig {
     @Value("${vosk.tts.tokens-path:}")
     private String tokensPath;
 
+    @Value("${vosk.tts.num-threads:2}")
+    private int numThreads;
+
     @Bean
     public TtsModel ttsModel() {
         if (!enabled) {
@@ -73,7 +76,7 @@ public class TtsConfig {
             modelConfig.putCustomParam("vocoder", vocoderPath);
             modelConfig.putCustomParam("lexicon", lexiconPath);
             modelConfig.putCustomParam("tokens", tokensPath);
-            modelConfig.putCustomParam("numThreads", 4);
+            modelConfig.putCustomParam("numThreads", numThreads);
             modelConfig.putCustomParam("debug", false);
 
             TtsModel model = TtsModelFactory.getInstance().getModel(modelConfig);

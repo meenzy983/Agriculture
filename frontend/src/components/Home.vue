@@ -1,237 +1,763 @@
 <template>
-  <div v-if="isCommandMode" class="command-home nx-enter">
-    <section class="oasis-hero">
-      <div class="hero-copy">
-        <span class="eyebrow">OASIS COMMAND // LIVE FARM OPS</span>
-        <h2>{{ timeGreeting }}，{{ username }}</h2>
-        <p>这里不是普通首页，而是大棚运行态势入口：先看异常，再看环境，最后进入控制。</p>
-      </div>
-      <div class="hero-orbit" aria-hidden="true">
-        <div class="orbit-core">{{ healthScore }}</div>
-        <span>健康指数</span>
-      </div>
-    </section>
-
-    <section class="mission-grid">
-      <article class="mission-card primary">
-        <span class="card-kicker">温室集群</span>
-        <strong>{{ overview.length }}</strong>
-        <p>{{ onlineCount }} 座在线，{{ warningCount }} 条告警</p>
-      </article>
-      <article class="mission-card">
-        <span class="card-kicker">运行建议</span>
-        <strong>{{ operationAdvice.title }}</strong>
-        <p>{{ operationAdvice.detail }}</p>
-      </article>
-      <article class="mission-card warning">
-        <span class="card-kicker">优先处理</span>
-        <strong>{{ warningCount ? '检查异常舱室' : '暂无告警' }}</strong>
-        <p>{{ warningCount ? '先进入大棚概览定位告警来源。' : '保持巡检节奏，关注趋势变化。' }}</p>
-      </article>
-    </section>
-
-    <section class="ops-layout">
-      <div class="greenhouse-map panel-frame">
-        <div class="panel-head">
-          <span>温室舱室矩阵</span>
-          <small>{{ overview.length }} UNITS</small>
+  <div class="vd-page">
+    <!-- Top Executive KPI Bento Row -->
+    <section class="kpi-row">
+      <article class="vd-card kpi-card brand-kpi">
+        <div class="kpi-copy">
+          <span class="kpi-eyebrow">{{ timeGreeting }}，{{ username }}</span>
+          <h2 class="kpi-headline">{{ operationAdvice.title }}</h2>
+          <p class="kpi-desc">{{ operationAdvice.detail }}</p>
         </div>
-        <div class="bay-grid">
-          <router-link v-for="gh in overview" :key="gh.greenhouseId" to="/overview" class="bay" :class="bayClass(gh)">
-            <div class="bay-status"><span :class="['nx-dot', gh.deviceStatus === 'online' ? 'on' : 'off']"></span>{{ gh.deviceStatus === 'online' ? '在线' : '离线' }}</div>
-            <strong>{{ gh.name }}</strong>
-            <small>{{ gh.greenhouseId }}</small>
-            <div class="bay-metrics">
-              <span>🌡 {{ fmt(gh.latestData?.temperature) }}°</span>
-              <span>💧 {{ fmt(gh.latestData?.humidity) }}%</span>
-            </div>
-          </router-link>
-          <div v-if="!overview.length" class="nx-empty">暂无大棚数据</div>
-        </div>
-      </div>
-
-      <aside class="ops-side">
-        <div class="panel-frame alert-queue">
-          <div class="panel-head"><span>告警队列</span><small>PRIORITY</small></div>
-          <div v-if="warningItems.length" class="alert-list">
-            <router-link v-for="gh in warningItems" :key="gh.greenhouseId" to="/overview" class="alert-item">
-              <span>⚠</span>
-              <div><strong>{{ gh.name }}</strong><small>环境或设备状态异常</small></div>
-            </router-link>
+        <div class="health-ring-box">
+          <svg viewBox="0 0 80 80" class="health-svg">
+            <circle cx="40" cy="40" r="33" class="ring-track" />
+            <circle
+              cx="40"
+              cy="40"
+              r="33"
+              class="ring-value"
+              :stroke-dasharray="207.3"
+              :stroke-dashoffset="ringOffset"
+            />
+          </svg>
+          <div class="ring-center">
+            <strong class="num">{{ healthScore }}</strong>
+            <span>健康分</span>
           </div>
-          <div v-else class="clear-state">所有舱室运行稳定</div>
+        </div>
+      </article>
+
+      <article class="vd-card kpi-stat">
+        <div class="stat-head">
+          <span>温室舱室总数</span>
+          <div class="stat-icon accent"><UiIcon name="greenhouse" :size="17" /></div>
+        </div>
+        <strong class="stat-num num">{{ overview.length }}</strong>
+        <span class="stat-foot">全域纳入环控监测</span>
+      </article>
+
+      <article class="vd-card kpi-stat">
+        <div class="stat-head">
+          <span>实时在线舱室</span>
+          <div class="stat-icon success"><UiIcon name="activity" :size="17" /></div>
+        </div>
+        <strong class="stat-num num success-text">{{ onlineCount }}</strong>
+        <span class="stat-foot">{{ offlineCount ? `${offlineCount} 座舱室处于离线待命` : '所有网关遥测链路正常' }}</span>
+      </article>
+
+      <article class="vd-card kpi-stat">
+        <div class="stat-head">
+          <span>待处置告警</span>
+          <div class="stat-icon" :class="activeWarnings.length ? 'warn' : 'neutral'">
+            <UiIcon name="bell" :size="17" />
+          </div>
+        </div>
+        <strong class="stat-num num" :class="{ 'warn-text': activeWarnings.length }">
+          {{ activeWarnings.length }}
+        </strong>
+        <span class="stat-foot">{{ activeWarnings.length ? '建议优先核查越界指标' : '当前无未闭环阈值告警' }}</span>
+      </article>
+    </section>
+
+    <!-- Main 2-Column Operations Layout -->
+    <section class="home-bento">
+      <!-- Left: Live Greenhouse Bay Matrix -->
+      <div class="vd-card vd-card-pad">
+        <div class="vd-card-header">
+          <div>
+            <div class="vd-card-title">
+              <UiIcon name="greenhouse" :size="17" />
+              <span>温室舱室实时运行矩阵</span>
+            </div>
+            <div class="vd-card-sub">每 15 秒同步各舱室最新环境快照与四路执行器工况</div>
+          </div>
+          <router-link to="/overview" class="vd-btn vd-btn-secondary vd-btn-sm">
+            <span>管理舱室</span>
+            <UiIcon name="arrow-right" :size="14" />
+          </router-link>
         </div>
 
-        <div class="panel-frame action-dock">
-          <div class="panel-head"><span>快速进入</span><small>DOCK</small></div>
-          <div class="dock-grid">
-            <router-link to="/dashboard">📡<span>看趋势</span></router-link>
-            <router-link to="/device-control">⚡<span>控设备</span></router-link>
-            <router-link to="/strategy">🧬<span>调策略</span></router-link>
-            <router-link to="/linkage-log">📜<span>查日志</span></router-link>
+        <div v-if="overview.length" class="bay-matrix">
+          <div
+            v-for="gh in overview"
+            :key="gh.greenhouseId"
+            class="bay-tile"
+            :class="{ warning: gh.hasWarning, offline: gh.deviceStatus !== 'online' }"
+          >
+            <div class="bay-top">
+              <div>
+                <div class="bay-name">{{ gh.name }}</div>
+                <div class="bay-code mono">{{ gh.greenhouseId }}</div>
+              </div>
+              <span
+                class="vd-badge"
+                :class="gh.hasWarning ? 'vd-badge-warn' : gh.deviceStatus === 'online' ? 'vd-badge-success' : 'vd-badge-neutral'"
+              >
+                <span
+                  class="vd-dot"
+                  :class="gh.hasWarning ? 'vd-dot-warn' : gh.deviceStatus === 'online' ? 'vd-dot-online' : 'vd-dot-offline'"
+                ></span>
+                {{ gh.hasWarning ? '存在告警' : gh.deviceStatus === 'online' ? '在线运行' : '网关离线' }}
+              </span>
+            </div>
+
+            <div class="bay-readings">
+              <div class="reading-cell">
+                <span class="r-label">空气温度</span>
+                <strong class="num">{{ fmt(gh.latestData?.temperature) }}<small>°C</small></strong>
+              </div>
+              <div class="reading-cell">
+                <span class="r-label">空气湿度</span>
+                <strong class="num">{{ fmt(gh.latestData?.humidity) }}<small>%</small></strong>
+              </div>
+              <div class="reading-cell">
+                <span class="r-label">光照强度</span>
+                <strong class="num">{{ fmtInt(gh.latestData?.luminance) }}<small>lx</small></strong>
+              </div>
+              <div class="reading-cell">
+                <span class="r-label">土壤含水</span>
+                <strong class="num">{{ fmt(gh.latestData?.soilMoisture) }}<small>%</small></strong>
+              </div>
+            </div>
+
+            <div class="bay-footer">
+              <div class="actuator-pills">
+                <span :class="{ on: gh.latestData?.lightStatus === 'ON' }">补光</span>
+                <span :class="{ on: gh.latestData?.motorStatus === 'ON' }">通风</span>
+                <span :class="{ on: gh.latestData?.pumpStatus === 'ON' }">滴灌</span>
+                <span :class="{ on: gh.latestData?.curtainStatus === 'ON' }">遮阳</span>
+              </div>
+              <div class="bay-links">
+                <button class="link-chip" @click="goToGreenhouse(gh.greenhouseId, '/dashboard')">趋势</button>
+                <button class="link-chip primary" @click="goToGreenhouse(gh.greenhouseId, '/device-control')">控制</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div v-else class="vd-empty">
+          <UiIcon name="greenhouse" :size="28" />
+          <span>暂未接入温室舱室，可前往「温室矩阵」页面新建并绑定采集网关</span>
+        </div>
+      </div>
+
+      <!-- Right Column: Active Alerts + Quick Navigation -->
+      <aside class="side-stack">
+        <div class="vd-card vd-card-pad">
+          <div class="vd-card-header">
+            <div class="vd-card-title">
+              <UiIcon name="bell" :size="17" />
+              <span>活跃告警处置台</span>
+            </div>
+            <router-link to="/linkage-log" class="vd-card-sub link-hover">查看全部 →</router-link>
+          </div>
+
+          <div v-if="activeWarnings.length" class="warning-feed">
+            <div v-for="w in activeWarnings.slice(0, 5)" :key="w.id" class="warning-item">
+              <div class="warning-meta">
+                <span class="mono warn-gh">{{ w.deviceName || 'gh_01' }}</span>
+                <span class="mono warn-time">{{ formatShortTime(w.time) }}</span>
+              </div>
+              <p class="warning-text">{{ formatWarningContent(w.content) }}</p>
+              <div class="warning-actions">
+                <button
+                  v-if="w.status === 'active' || !w.status"
+                  class="vd-btn vd-btn-secondary vd-btn-sm"
+                  @click="ackWarning(w.id)"
+                >
+                  确认知悉
+                </button>
+                <button class="vd-btn vd-btn-soft vd-btn-sm" @click="closeWarning(w.id)">
+                  标记消警
+                </button>
+              </div>
+            </div>
+          </div>
+          <div v-else class="calm-banner">
+            <UiIcon name="check" :size="20" />
+            <div>
+              <strong>环境指标处于安全阈值内</strong>
+              <p>所有已启用告警规则均未触发越界事件</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="vd-card vd-card-pad">
+          <div class="vd-card-header">
+            <div class="vd-card-title">
+              <UiIcon name="workflow" :size="17" />
+              <span>常用作业入口</span>
+            </div>
+          </div>
+          <div class="quick-grid">
+            <router-link v-for="q in quickLinks" :key="q.to" :to="q.to" class="quick-tile">
+              <div class="quick-icon"><UiIcon :name="q.icon" :size="18" /></div>
+              <div class="quick-text">
+                <strong>{{ q.title }}</strong>
+                <span>{{ q.desc }}</span>
+              </div>
+            </router-link>
           </div>
         </div>
       </aside>
     </section>
   </div>
-
-  <div v-else class="home-page nx-enter">
-    <div class="hero nx-panel">
-      <div class="nx-scanline"></div>
-      <div class="hero-text">
-        <div class="hero-tag">// AGRICULTURAL IOT CONTROL PLATFORM</div>
-        <h1>智慧大棚<span class="blink">_</span></h1>
-        <p>欢迎回来，<b>{{ username }}</b> · {{ timeGreeting }}</p>
-      </div>
-      <div class="hero-stats">
-        <div class="hs"><span class="hs-val">{{ overview.length }}</span><span class="hs-label">大棚总数</span></div>
-        <div class="hs-div"></div>
-        <div class="hs"><span class="hs-val green">{{ onlineCount }}</span><span class="hs-label">在线</span></div>
-        <div class="hs-div"></div>
-        <div class="hs"><span class="hs-val" :class="warningCount ? 'orange' : ''">{{ warningCount }}</span><span class="hs-label">告警</span></div>
-      </div>
-    </div>
-
-    <div class="panels">
-      <div class="nx-panel panel">
-        <div class="nx-hdr"><span>大棚状态</span><span class="hdr-count">{{ overview.length }} UNITS</span></div>
-        <div class="gh-list">
-          <div v-for="gh in overview" :key="gh.greenhouseId" class="gh-row" :class="gh.deviceStatus">
-            <span :class="['nx-dot', gh.deviceStatus === 'online' ? 'on' : 'off']"></span>
-            <span class="gh-name">{{ gh.name }}</span>
-            <span class="gh-metric">🌡 {{ fmt(gh.latestData?.temperature) }}°</span>
-            <span class="gh-metric">💧 {{ fmt(gh.latestData?.humidity) }}%</span>
-            <span v-if="gh.hasWarning" class="gh-warn">⚠</span>
-          </div>
-          <div v-if="!overview.length" class="nx-empty">暂无大棚数据</div>
-        </div>
-      </div>
-
-      <div class="nx-panel panel">
-        <div class="nx-hdr"><span>快捷操作</span><span class="hdr-count">QUICK ACCESS</span></div>
-        <div class="quick-actions">
-          <router-link to="/dashboard" class="qa"><span class="qa-ico">📡</span><span>数据看板</span></router-link>
-          <router-link to="/device-control" class="qa"><span class="qa-ico">⚡</span><span>设备控制</span></router-link>
-          <router-link to="/strategy" class="qa"><span class="qa-ico">🧬</span><span>联动策略</span></router-link>
-          <router-link to="/device-binding" class="qa"><span class="qa-ico">🔗</span><span>设备绑定</span></router-link>
-          <router-link to="/linkage-log" class="qa"><span class="qa-ico">📜</span><span>联动日志</span></router-link>
-          <router-link to="/camera" class="qa"><span class="qa-ico">📹</span><span>摄像头</span></router-link>
-          <router-link to="/audit-log" class="qa"><span class="qa-ico">📋</span><span>审计日志</span></router-link>
-          <router-link to="/profile" class="qa"><span class="qa-ico">👤</span><span>个人资料</span></router-link>
-        </div>
-      </div>
-    </div>
-  </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { getOverview } from '../api.js';
-import { useUiMode } from '../composables/useUiMode';
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { getOverview, getWarningList, acknowledgeWarning, resolveWarning } from '../api.js'
+import UiIcon from './UiIcon.vue'
+import { useToast } from '../composables/useToast.js'
 
-const { isCommandMode } = useUiMode();
-const username = ref('');
-const overview = ref([]);
-let timer;
+const router = useRouter()
+const toast = useToast()
+const username = ref('用户')
+const overview = ref([])
+const activeWarnings = ref([])
+let timer = null
 
-const onlineCount = computed(() => overview.value.filter(g => g.deviceStatus === 'online').length);
-const warningCount = computed(() => overview.value.filter(g => g.hasWarning).length);
-const warningItems = computed(() => overview.value.filter(g => g.hasWarning).slice(0, 4));
+const quickLinks = [
+  { to: '/dashboard', icon: 'activity', title: '环境遥测看板', desc: '多指标时序曲线与导出' },
+  { to: '/device-control', icon: 'sliders', title: '现场回路控制', desc: '四路执行设备即时开关' },
+  { to: '/strategy', icon: 'workflow', title: '自动化与阈值', desc: '联动策略与越界规则' },
+  { to: '/report', icon: 'report', title: '周期统计报表', desc: '日 / 周 / 月农艺数据汇总' }
+]
+
+const onlineCount = computed(() => overview.value.filter(g => g.deviceStatus === 'online').length)
+const offlineCount = computed(() => Math.max(0, overview.value.length - onlineCount.value))
+
 const healthScore = computed(() => {
-  if (!overview.value.length) return '--';
-  const onlineScore = onlineCount.value / overview.value.length;
-  const warningPenalty = Math.min(warningCount.value * 12, 48);
-  return Math.max(52, Math.round(onlineScore * 100 - warningPenalty));
-});
-const operationAdvice = computed(() => {
-  if (warningCount.value) return { title: '先处理告警', detail: '建议先检查异常舱室，再执行远程控制。' };
-  if (onlineCount.value < overview.value.length) return { title: '检查离线设备', detail: '有舱室离线，建议确认网关和 MQTT 状态。' };
-  return { title: '进入稳态巡航', detail: '当前适合查看趋势或调整自动化策略。' };
-});
-const timeGreeting = computed(() => {
-  const h = new Date().getHours();
-  return h < 6 ? '夜深了' : h < 9 ? '早上好' : h < 12 ? '上午好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好';
-});
+  if (!overview.value.length) return 100
+  const onlineRatio = onlineCount.value / overview.value.length
+  const penalty = Math.min(activeWarnings.value.length * 8, 40)
+  return Math.max(45, Math.round(onlineRatio * 100 - penalty))
+})
 
-function fmt(v) { return v != null && !isNaN(v) ? Number(v).toFixed(1) : '--'; }
-function bayClass(gh) { return { offline: gh.deviceStatus !== 'online', warning: gh.hasWarning }; }
-async function refresh() {
-  try { const res = await getOverview(); if (res?.data) overview.value = res.data; } catch {}
+const ringOffset = computed(() => {
+  const circumference = 207.3
+  const pct = Math.min(100, Math.max(0, Number(healthScore.value) || 0))
+  return circumference * (1 - pct / 100)
+})
+
+const operationAdvice = computed(() => {
+  if (activeWarnings.value.length > 0) {
+    return {
+      title: `检测到 ${activeWarnings.value.length} 条环境越界告警待处置`,
+      detail: '建议先核查右侧告警详情，必要时切入现场控制开启通风、滴灌或遮阳调节。'
+    }
+  }
+  if (offlineCount.value > 0) {
+    return {
+      title: `部分温室采集节点离线（${onlineCount.value}/${overview.value.length} 在线）`,
+      detail: '请检查现场采集网关供电及 MQTT 通信状态，确保自动化联动持续有效。'
+    }
+  }
+  return {
+    title: '全域温室集群运行稳健',
+    detail: '各项温湿度与光照指标平稳，自动化策略与实时监测链路持续巡航中。'
+  }
+})
+
+const timeGreeting = computed(() => {
+  const h = new Date().getHours()
+  return h < 6 ? '凌晨好' : h < 9 ? '早上好' : h < 12 ? '上午好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好'
+})
+
+function fmt(v) {
+  return v != null && !isNaN(v) ? Number(v).toFixed(1) : '--'
+}
+
+function fmtInt(v) {
+  return v != null && !isNaN(v) ? Math.round(Number(v)) : '--'
+}
+
+function formatShortTime(t) {
+  if (!t) return '--'
+  return String(t).replace('T', ' ').substring(5, 16)
+}
+
+function formatWarningContent(raw) {
+  if (!raw) return '环境指标超出预设安全阈值'
+  try {
+    const obj = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (obj.message) return obj.message
+    if (obj.indicator) {
+      const map = { Temperature: '温度', Humidity: '湿度', Luminance: '光照', SoilMoisture: '土壤湿度' }
+      return `${map[obj.indicator] || obj.indicator} 当前值 ${obj.value ?? ''} 超出阈值范围`
+    }
+    return typeof raw === 'string' ? raw : JSON.stringify(raw)
+  } catch {
+    return String(raw)
+  }
+}
+
+function goToGreenhouse(ghId, path) {
+  localStorage.setItem('currentGreenhouseId', ghId)
+  router.push(path)
+}
+
+async function refreshAll() {
+  try {
+    const [ovRes, warnRes] = await Promise.allSettled([
+      getOverview(),
+      getWarningList({ page: 1, size: 10 })
+    ])
+    if (ovRes.status === 'fulfilled' && ovRes.value?.data) {
+      overview.value = ovRes.value.data
+    }
+    if (warnRes.status === 'fulfilled' && warnRes.value?.data?.records) {
+      activeWarnings.value = warnRes.value.data.records.filter(w => w.status !== 'resolved')
+    }
+  } catch {}
+}
+
+async function ackWarning(id) {
+  try {
+    await acknowledgeWarning(id)
+    toast.success('告警已确认知悉')
+    await refreshAll()
+  } catch (e) {
+    toast.error(e.message)
+  }
+}
+
+async function closeWarning(id) {
+  try {
+    await resolveWarning(id)
+    toast.success('已完成消警闭环')
+    await refreshAll()
+  } catch (e) {
+    toast.error(e.message)
+  }
 }
 
 onMounted(() => {
-  username.value = localStorage.getItem('username') || '用户';
-  refresh();
-  timer = setInterval(refresh, 30000);
-});
-onUnmounted(() => clearInterval(timer));
+  username.value = localStorage.getItem('username') || '环控员'
+  refreshAll()
+  timer = setInterval(refreshAll, 15000)
+})
+
+onUnmounted(() => {
+  if (timer) clearInterval(timer)
+})
 </script>
 
 <style scoped>
-.home-page { max-width: 1280px; }
-.hero { display: flex; justify-content: space-between; align-items: center; padding: var(--space-xl) var(--space-lg); margin-bottom: var(--space-lg); flex-wrap: wrap; gap: var(--space-lg); }
-.hero-tag { font-family: var(--font-mono); font-size: .62rem; color: var(--cyan-dim); letter-spacing: 2px; margin-bottom: 8px; }
-.hero-text h1 { font-size: 1.9rem; font-weight: 800; letter-spacing: 1px; background: var(--grad-primary); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.blink { color: var(--cyan); -webkit-text-fill-color: var(--cyan); animation: nx-blink 1s step-end infinite; }
-.hero-text p { font-size: .85rem; color: var(--text-dim); margin-top: 6px; }
-.hero-text b { color: var(--cyan); }
-.hero-stats { display: flex; gap: var(--space-lg); align-items: center; }
-.hs { text-align: center; }
-.hs-val { display: block; font-size: 2.4rem; font-weight: 800; color: var(--text); font-family: var(--font-mono); line-height: 1; text-shadow: 0 0 18px rgba(34,224,255,.3); }
-.hs-val.green { color: var(--green); text-shadow: var(--glow-green); }
-.hs-val.orange { color: var(--orange); text-shadow: 0 0 18px rgba(255,157,66,.4); }
-.hs-label { font-size: .65rem; color: var(--text-muted); font-family: var(--font-mono); letter-spacing: 1px; margin-top: 6px; display: block; }
-.hs-div { width: 1px; height: 36px; background: var(--border-strong); }
-.panels { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-lg); }
-.panel { padding: var(--space-md) var(--space-lg) var(--space-lg); }
-.hdr-count { font-size: .6rem; color: var(--text-muted); }
-.gh-list { display: flex; flex-direction: column; gap: 6px; }
-.gh-row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: var(--radius-sm); background: var(--bg-input); border: 1px solid transparent; transition: all .15s; }
-.gh-row:hover { border-color: var(--border-strong); }
-.gh-row.offline { opacity: .45; }
-.gh-name { flex: 1; font-size: .88rem; font-weight: 600; }
-.gh-metric { font-size: .76rem; color: var(--text-dim); font-family: var(--font-mono); }
-.gh-warn { color: var(--orange); }
-.quick-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.qa { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 8px; border-radius: var(--radius-sm); background: var(--bg-input); border: 1px solid var(--border); color: var(--text-dim); font-size: .76rem; transition: all .18s; }
-.qa:hover { border-color: var(--cyan); color: var(--cyan); transform: translateY(-3px); box-shadow: var(--glow-cyan-sm); }
-.qa-ico { font-size: 1.5rem; }
+.kpi-row {
+  display: grid;
+  grid-template-columns: 1.8fr repeat(3, 1fr);
+  gap: 16px;
+}
 
-.command-home { max-width: 1560px; }
-.oasis-hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 24px; min-height: 240px; padding: 34px; border: 1px solid rgba(43,255,170,.18); border-radius: 32px; background: linear-gradient(135deg, rgba(8,42,35,.92), rgba(4,12,20,.72)), radial-gradient(circle at 24% 12%, rgba(43,255,170,.24), transparent 38%); overflow: hidden; }
-.oasis-hero::after { content: ''; position: absolute; inset: 20px; border: 1px solid rgba(255,255,255,.06); border-radius: 24px; pointer-events: none; }
-.eyebrow, .card-kicker, .panel-head small { font-family: var(--font-mono); letter-spacing: .16em; color: rgba(43,255,170,.72); font-size: .68rem; }
-.hero-copy h2 { margin: 18px 0 10px; font-size: clamp(2rem, 4vw, 4.2rem); line-height: .96; letter-spacing: -.06em; max-width: 760px; }
-.hero-copy p { max-width: 520px; color: rgba(234,255,247,.66); }
-.hero-orbit { align-self: center; justify-self: center; width: 170px; height: 170px; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgba(43,255,170,.35); background: radial-gradient(circle, rgba(43,255,170,.18), rgba(43,255,170,.03) 62%, transparent 63%); box-shadow: inset 0 0 40px rgba(43,255,170,.12), 0 0 50px rgba(43,255,170,.12); }
-.orbit-core { font-size: 3.1rem; font-family: var(--font-mono); font-weight: 900; color: #fff; }
-.hero-orbit span { position: absolute; margin-top: 96px; color: rgba(234,255,247,.54); font-size: .72rem; }
-.mission-grid { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 14px; margin: 16px 0; }
-.mission-card { padding: 18px; min-height: 132px; border: 1px solid rgba(43,255,170,.13); border-radius: 22px; background: rgba(255,255,255,.045); }
-.mission-card.primary { background: linear-gradient(135deg, rgba(43,255,170,.16), rgba(34,224,255,.07)); }
-.mission-card.warning { border-color: rgba(255,157,66,.25); }
-.mission-card strong { display: block; margin: 12px 0 8px; font-size: 2rem; line-height: 1; }
-.mission-card p { color: rgba(234,255,247,.56); }
-.ops-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; }
-.panel-frame { border: 1px solid rgba(43,255,170,.14); border-radius: 26px; background: rgba(3,18,18,.58); backdrop-filter: blur(14px); padding: 18px; }
-.panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; color: #fff; font-weight: 800; }
-.bay-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
-.bay { min-height: 150px; padding: 16px; border: 1px solid rgba(255,255,255,.08); border-radius: 20px; background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.025)); color: #fff; transition: .18s ease; }
-.bay:hover { transform: translateY(-3px); border-color: rgba(43,255,170,.36); }
-.bay.warning { border-color: rgba(255,157,66,.42); box-shadow: inset 0 -3px 0 rgba(255,157,66,.65); }
-.bay.offline { opacity: .55; }
-.bay-status { display: flex; gap: 7px; align-items: center; font-size: .72rem; color: rgba(234,255,247,.55); }
-.bay strong { display: block; margin-top: 20px; font-size: 1.1rem; }
-.bay small { color: rgba(234,255,247,.42); font-family: var(--font-mono); }
-.bay-metrics { display: flex; gap: 12px; margin-top: 18px; font-family: var(--font-mono); color: #2bffaa; font-size: .8rem; }
-.ops-side { display: grid; gap: 16px; align-content: start; }
-.alert-list { display: grid; gap: 10px; }
-.alert-item { display: flex; gap: 10px; padding: 12px; border-radius: 16px; background: rgba(255,157,66,.08); color: #fff; }
-.alert-item small { display: block; margin-top: 2px; color: rgba(234,255,247,.48); }
-.clear-state { padding: 26px; text-align: center; border-radius: 18px; background: rgba(43,255,170,.06); color: #2bffaa; }
-.dock-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.dock-grid a { display: grid; place-items: center; gap: 6px; min-height: 86px; border-radius: 18px; background: rgba(255,255,255,.05); color: #fff; }
-.dock-grid a span { font-size: .76rem; }
-@media (max-width: 980px) { .oasis-hero, .ops-layout, .mission-grid { grid-template-columns: 1fr; } .hero-orbit { justify-self: start; } }
-@media (max-width: 768px) { .panels { grid-template-columns: 1fr; } .hero-stats { gap: var(--space-md); } .oasis-hero { padding: 22px; } }
+.kpi-card.brand-kpi {
+  padding: 22px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  background: linear-gradient(135deg, var(--accent-soft), transparent 72%), var(--bg-surface);
+  border-color: var(--accent-border);
+}
+
+.kpi-eyebrow {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.kpi-headline {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 4px 0 6px;
+  color: var(--text-primary);
+}
+
+.kpi-desc {
+  font-size: 13px;
+  color: var(--text-secondary);
+  max-width: 460px;
+}
+
+.health-ring-box {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  flex-shrink: 0;
+}
+
+.health-svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.ring-track {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 6;
+}
+
+.ring-value {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 6;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.5s ease;
+}
+
+.ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.1;
+}
+
+.ring-center strong {
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.ring-center span {
+  font-size: 10px;
+  color: var(--text-tertiary);
+}
+
+.kpi-stat {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.stat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text-secondary);
+}
+
+.stat-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+}
+.stat-icon.accent  { background: var(--accent-soft); color: var(--accent); }
+.stat-icon.success { background: var(--c-success-soft); color: var(--c-success); }
+.stat-icon.warn    { background: var(--c-warn-soft); color: var(--c-warn); }
+.stat-icon.neutral { background: var(--bg-subtle); color: var(--text-tertiary); }
+
+.stat-num {
+  font-size: 30px;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  margin: 10px 0 4px;
+  line-height: 1.1;
+}
+
+.success-text { color: var(--c-success); }
+.warn-text { color: var(--c-warn); }
+
+.stat-foot {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.home-bento {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.bay-matrix {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+}
+
+.bay-tile {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.bay-tile:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+}
+
+.bay-tile.warning {
+  border-color: rgba(204, 122, 20, 0.36);
+}
+
+.bay-tile.offline {
+  opacity: 0.72;
+}
+
+.bay-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bay-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.bay-code {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+
+.bay-readings {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.reading-cell {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.r-label {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.reading-cell strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.reading-cell small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  margin-left: 2px;
+}
+
+.bay-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.actuator-pills {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.actuator-pills span {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--bg-subtle);
+  color: var(--text-tertiary);
+}
+
+.actuator-pills span.on {
+  background: var(--c-success-soft);
+  color: var(--c-success);
+}
+
+.bay-links {
+  display: flex;
+  gap: 6px;
+}
+
+.link-chip {
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  transition: all 0.15s ease;
+}
+
+.link-chip:hover {
+  color: var(--text-primary);
+  background: var(--bg-subtle);
+}
+
+.link-chip.primary {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+.link-chip.primary:hover {
+  background: var(--accent);
+  color: var(--text-inverse);
+}
+
+.side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.link-hover:hover {
+  color: var(--accent);
+}
+
+.warning-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.warning-item {
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: var(--c-warn-soft);
+  border: 1px solid rgba(204, 122, 20, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.warning-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+}
+
+.warn-gh {
+  font-weight: 700;
+  color: var(--c-warn);
+}
+
+.warn-time {
+  color: var(--text-tertiary);
+}
+
+.warning-text {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.warning-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.calm-banner {
+  padding: 20px 16px;
+  border-radius: 12px;
+  background: var(--c-success-soft);
+  color: var(--c-success);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.calm-banner strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+
+.calm-banner p {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.quick-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.quick-tile {
+  padding: 13px;
+  border-radius: 11px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  transition: all 0.15s ease;
+}
+
+.quick-tile:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.quick-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.quick-text strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.quick-text span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  margin-top: 2px;
+}
+
+@media (max-width: 1180px) {
+  .kpi-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .kpi-card.brand-kpi {
+    grid-column: 1 / -1;
+  }
+  .home-bento {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .kpi-row,
+  .quick-grid {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

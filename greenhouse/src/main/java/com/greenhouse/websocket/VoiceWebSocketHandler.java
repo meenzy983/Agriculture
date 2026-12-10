@@ -29,14 +29,19 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
 
     private static final Logger log = LoggerFactory.getLogger(VoiceWebSocketHandler.class);
 
-    // 共享线程池，限制最大并发 ASR+TTS 任务数
-    private static final ExecutorService asrExecutor = Executors.newFixedThreadPool(4, r -> {
+    // 共享轻量级线程池，限制最大并发 ASR+TTS+计时任务数，降低内存占用
+    private static final ExecutorService asrExecutor = Executors.newFixedThreadPool(2, r -> {
         Thread t = new Thread(r, "voice-asr-worker");
         t.setDaemon(true);
         return t;
     });
-    private static final ExecutorService ttsExecutor = Executors.newFixedThreadPool(2, r -> {
+    private static final ExecutorService ttsExecutor = Executors.newFixedThreadPool(1, r -> {
         Thread t = new Thread(r, "voice-tts-worker");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final ScheduledExecutorService sharedTimerScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "voice-wake-timer");
         t.setDaemon(true);
         return t;
     });
@@ -120,6 +125,8 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
                 voiceSession.reset();
             } else if ("wake".equals(type)) {
                 voiceSession.triggerWake();
+            } else if ("sleep".equals(type)) {
+                voiceSession.sleep();
             }
         } catch (Exception e) {
             log.error("处理文本消息失败: {}", e.getMessage());
@@ -171,7 +178,6 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
         private final AtomicBoolean isTimerPaused = new AtomicBoolean(true);
 
         private final AtomicInteger wakeRemainingMs = new AtomicInteger((int) WAKE_TIMEOUT_MS);
-        private final ScheduledExecutorService timerScheduler = Executors.newSingleThreadScheduledExecutor();
         private ScheduledFuture<?> wakeTimerFuture;
 
         private ByteArrayOutputStream speechBuffer = new ByteArrayOutputStream();
@@ -203,6 +209,7 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
             float energy = computeEnergy(rawAudio);
             sendText(session, "volume", Map.of(
                     "energy", (int) energy,
+                    "rms", Math.min(1.0f, energy / 4000f),
                     "isSpeaking", energy > ENERGY_THRESHOLD
             ));
 
@@ -310,7 +317,7 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
             agentService.stream(text, null, null,
                     chunk -> {
                         replyBuilder.append(chunk);
-                        sendText(session, "assistant_chunk", Map.of("chunk", chunk));
+                        sendText(session, "assistant_chunk", Map.of("chunk", chunk, "text", chunk));
                     },
                     () -> {
                         String fullReply = replyBuilder.toString();
@@ -377,6 +384,15 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
             sendText(session, "state", Map.of("state", "awake"));
         }
 
+        void sleep() {
+            cancelWakeTimer();
+            isTimerPaused.set(true);
+            isAwakened.set(false);
+            isProcessing.set(false);
+            sendText(session, "sleep", Map.of("reason", "manual"));
+            sendText(session, "state", Map.of("state", "sleep"));
+        }
+
         private void speakResponse(String text, Runnable onComplete) {
             if (text == null || text.isEmpty()) {
                 if (onComplete != null) onComplete.run();
@@ -408,7 +424,7 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
 
                         // PCM 16-bit mono 22kHz: 每秒 44100 字节 (22050 * 2)
                         long playDurationMs = (audio.length * 1000L) / (ttsService.getSampleRate() * 2L);
-                        timerScheduler.schedule(() -> {
+                        sharedTimerScheduler.schedule(() -> {
                             if (isSpeaking.compareAndSet(true, false)) {
                                 if (isAwakened.get()) {
                                     startWakeTimer();
@@ -444,7 +460,7 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
             isTimerPaused.set(false);
             wakeRemainingMs.set((int) WAKE_TIMEOUT_MS);
 
-            wakeTimerFuture = timerScheduler.scheduleAtFixedRate(() -> {
+            wakeTimerFuture = sharedTimerScheduler.scheduleAtFixedRate(() -> {
                 if (!isTimerPaused.get()) {
                     int remaining = wakeRemainingMs.addAndGet(-100);
                     if (remaining <= 0) {
@@ -485,7 +501,6 @@ public class VoiceWebSocketHandler extends AbstractWebSocketHandler {
         void close() {
             running = false;
             cancelWakeTimer();
-            timerScheduler.shutdown();
         }
 
         private byte[] resample(byte[] input, int fromRate, int toRate) {

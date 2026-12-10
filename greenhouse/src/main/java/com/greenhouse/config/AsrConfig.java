@@ -24,7 +24,7 @@ public class AsrConfig {
     @Value("${vosk.asr.tokens:}")
     private String tokens;
 
-    @Value("${vosk.asr.num-threads:4}")
+    @Value("${vosk.asr.num-threads:2}")
     private int numThreads;
 
     @Value("${vosk.asr.sample-rate:16000}")

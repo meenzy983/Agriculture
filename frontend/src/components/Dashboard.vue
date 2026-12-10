@@ -1,389 +1,823 @@
 <template>
-  <div v-if="isCommandMode" class="command-dashboard nx-enter">
-    <section class="dash-hero">
-      <div>
-        <span class="eyebrow">SENSOR INTELLIGENCE</span>
-        <h2>环境数据分析舱</h2>
-        <p>把实时读数、时段均值和设备反馈放在一张操作图上，先判断环境是否稳定，再进入控制。</p>
-      </div>
-      <div class="dash-controls">
-        <select v-model="currentGreenhouseId" @change="refreshAll" class="nx-input sel"><option v-for="g in greenhouses" :key="g.greenhouseId" :value="g.greenhouseId">{{ g.name }}</option></select>
-        <select v-model="timeRange" @change="refreshAll" class="nx-input sel"><option v-for="r in timeRanges" :key="r.value" :value="r.value">{{ r.label }}</option></select>
-        <button class="nx-btn sm" @click="exportData" title="导出CSV">📥 导出</button>
-        <button class="nx-btn sm" @click="showCompare = !showCompare" title="时段对比">📊 对比</button>
-      </div>
-    </section>
+  <div class="vd-page">
+    <!-- Sticky Telemetry Toolbar -->
+    <section class="vd-card vd-card-pad">
+      <div class="vd-toolbar">
+        <div class="vd-toolbar-group">
+          <select v-model="currentGreenhouseId" class="vd-select">
+            <option v-for="g in greenhouses" :key="g.greenhouseId" :value="g.greenhouseId">
+              {{ g.name }} ({{ g.greenhouseId }})
+            </option>
+          </select>
 
-    <section class="command-metrics">
-      <article class="metric temp"><span>温度</span><strong>{{ fmt(rt.Temperature) }}<i>°C</i></strong><small>均值 {{ fmt(avg.temp) }}°C</small></article>
-      <article class="metric hum"><span>湿度</span><strong>{{ fmt(rt.Humidity) }}<i>%</i></strong><small>均值 {{ fmt(avg.hum) }}%</small></article>
-      <article class="metric light"><span>光照</span><strong>{{ fmt(rt.Luminance) }}</strong><small>均值 {{ fmt(avg.light) }}</small></article>
-      <article class="metric soil"><span>土壤</span><strong>{{ fmt(rt.SoilMoisture) }}<i>%</i></strong><small>均值 {{ fmt(avg.soil) }}%</small></article>
-    </section>
-
-    <section class="analysis-layout">
-      <div class="chart-command main-chart"><div class="panel-head"><span>温度趋势轨迹</span><small>{{ updateTime }}</small></div><div id="ch-temp" class="ch"></div></div>
-      <div class="insight-stack">
-        <div class="insight-card"><span>当前判断</span><strong>{{ insightText }}</strong><p>根据实时读数和告警策略，优先关注偏离均值的指标。</p></div>
-        <div class="chart-command mini"><div class="panel-head"><span>设备状态</span><small>ACTUATORS</small></div><div id="ch-dev" class="ch mini-ch"></div></div>
-      </div>
-      <div class="chart-command"><div class="panel-head"><span>湿度趋势</span></div><div id="ch-hum" class="ch"></div></div>
-      <div class="chart-command"><div class="panel-head"><span>光照趋势</span></div><div id="ch-light" class="ch"></div></div>
-    </section>
-  </div>
-
-  <div v-else class="dash-page nx-enter">
-    <div class="page-head">
-      <div>
-        <h2 class="nx-title">📡 数据看板</h2>
-        <span class="ts"><span class="nx-dot on"></span>实时刷新 // {{ updateTime }}</span>
-      </div>
-      <div class="ctrls">
-        <select v-model="currentGreenhouseId" @change="refreshAll" class="nx-input sel"><option v-for="g in greenhouses" :key="g.greenhouseId" :value="g.greenhouseId">{{ g.name }}</option></select>
-        <select v-model="timeRange" @change="refreshAll" class="nx-input sel"><option v-for="r in timeRanges" :key="r.value" :value="r.value">{{ r.label }}</option></select>
-        <button class="nx-btn sm" @click="exportData" title="导出CSV">📥 导出</button>
-        <button class="nx-btn sm" @click="showCompare = !showCompare" title="时段对比">📊 对比</button>
-      </div>
-    </div>
-
-    <div class="stat-row">
-      <div class="stat nx-panel" data-accent="temp"><div class="nx-scanline"></div><div class="stat-label">🌡️ 温度</div><div class="stat-vals"><span class="rt">{{ fmt(rt.Temperature) }}<i>°</i></span><span class="avg">avg {{ fmt(avg.temp) }}°</span></div><div class="stat-sub">REALTIME / AVERAGE</div></div>
-      <div class="stat nx-panel" data-accent="hum"><div class="nx-scanline"></div><div class="stat-label">💧 湿度</div><div class="stat-vals"><span class="rt">{{ fmt(rt.Humidity) }}<i>%</i></span><span class="avg">avg {{ fmt(avg.hum) }}%</span></div><div class="stat-sub">REALTIME / AVERAGE</div></div>
-      <div class="stat nx-panel" data-accent="light"><div class="nx-scanline"></div><div class="stat-label">☀️ 光照</div><div class="stat-vals"><span class="rt">{{ fmt(rt.Luminance) }}</span><span class="avg">avg {{ fmt(avg.light) }}</span></div><div class="stat-sub">REALTIME / AVERAGE</div></div>
-      <div class="stat nx-panel" data-accent="soil"><div class="nx-scanline"></div><div class="stat-label">🌱 土壤湿度</div><div class="stat-vals"><span class="rt">{{ fmt(rt.SoilMoisture) }}<i>%</i></span><span class="avg">avg {{ fmt(avg.soil) }}%</span></div><div class="stat-sub">REALTIME / AVERAGE</div></div>
-    </div>
-
-    <div class="chart-grid">
-      <div class="chart-panel nx-panel"><div class="nx-hdr"><span>温度趋势</span></div><div id="ch-temp" class="ch"></div></div>
-      <div class="chart-panel nx-panel"><div class="nx-hdr"><span>湿度趋势</span></div><div id="ch-hum" class="ch"></div></div>
-      <div class="chart-panel nx-panel"><div class="nx-hdr"><span>光照趋势</span></div><div id="ch-light" class="ch"></div></div>
-      <div class="chart-panel nx-panel"><div class="nx-hdr"><span>设备状态</span></div><div id="ch-dev" class="ch"></div></div>
-    </div>
-
-    <!-- 历史对比面板 -->
-    <div v-if="showCompare" class="compare-panel nx-panel" style="margin-top:var(--space-md)">
-      <div class="nx-scanline"></div>
-      <div class="nx-hdr"><span>📊 时段对比</span><small>COMPARE</small></div>
-      <div class="compare-form">
-        <div class="compare-col">
-          <label>A 时段</label>
-          <input v-model="compare.a.start" type="datetime-local" class="nx-input" />
-          <span class="compare-arrow">→</span>
-          <input v-model="compare.a.end" type="datetime-local" class="nx-input" />
+          <div class="vd-segmented">
+            <button
+              v-for="r in timeRanges"
+              :key="r.value"
+              :class="{ active: timeRange === r.value }"
+              @click="timeRange = r.value"
+            >
+              {{ r.label }}
+            </button>
+          </div>
         </div>
-        <div class="compare-col">
-          <label>B 时段</label>
-          <input v-model="compare.b.start" type="datetime-local" class="nx-input" />
-          <span class="compare-arrow">→</span>
-          <input v-model="compare.b.end" type="datetime-local" class="nx-input" />
+
+        <div class="vd-toolbar-group">
+          <span class="sync-indicator num">
+            <span class="vd-dot" :class="wsConnected ? 'vd-dot-online' : 'vd-dot-offline'"></span>
+            {{ wsConnected ? 'WS 实时推送' : 'HTTP 轮询' }} · {{ updateTime }}
+          </span>
+          <button class="vd-btn vd-btn-secondary" @click="showCompare = !showCompare">
+            <UiIcon name="history" :size="15" />
+            <span>{{ showCompare ? '收起对比' : '跨时段比对' }}</span>
+          </button>
+          <button class="vd-btn vd-btn-primary" @click="exportData">
+            <UiIcon name="download" :size="15" />
+            <span>导出 CSV</span>
+          </button>
         </div>
-        <button class="nx-btn" @click="runCompare">对比</button>
       </div>
-      <div v-if="compareResult" class="compare-result">
-        <table class="nx-table">
-          <thead><tr><th>指标</th><th>A 时段均值</th><th>B 时段均值</th><th>差异</th></tr></thead>
+    </section>
+
+    <!-- 4 Precision Sensor KPI Cards -->
+    <section class="sensor-kpis">
+      <article v-for="card in sensorCards" :key="card.key" class="vd-card sensor-card">
+        <div class="sc-top">
+          <div class="sc-label">
+            <div class="sc-icon" :style="{ background: card.soft, color: card.color }">
+              <UiIcon :name="card.icon" :size="16" />
+            </div>
+            <span>{{ card.title }}</span>
+          </div>
+          <span class="vd-badge" :class="card.badgeClass">{{ card.statusText }}</span>
+        </div>
+
+        <div class="sc-value">
+          <strong class="num">{{ card.current }}</strong>
+          <span class="sc-unit">{{ card.unit }}</span>
+        </div>
+
+        <div class="sc-meter">
+          <div
+            class="sc-meter-fill"
+            :style="{ width: card.pct + '%', background: card.color }"
+          ></div>
+        </div>
+
+        <div class="sc-foot">
+          <span>时段均值 <b class="num">{{ card.average }}{{ card.unit }}</b></span>
+          <span class="num">参考区间 {{ card.ideal }}</span>
+        </div>
+      </article>
+    </section>
+
+    <!-- Period Comparison Drawer -->
+    <section v-if="showCompare" class="vd-card vd-card-pad">
+      <div class="vd-card-header">
+        <div>
+          <div class="vd-card-title">
+            <UiIcon name="history" :size="17" />
+            <span>双时段环境均值对比分析</span>
+          </div>
+          <div class="vd-card-sub">选取任意两个历史时间窗口，量化对比四项微气候指标偏移幅度</div>
+        </div>
+      </div>
+
+      <div class="compare-controls">
+        <div class="cmp-group">
+          <span class="vd-label">基准时段 A</span>
+          <div class="cmp-inputs">
+            <input v-model="compare.a.start" type="datetime-local" class="vd-input mono" />
+            <span>至</span>
+            <input v-model="compare.a.end" type="datetime-local" class="vd-input mono" />
+          </div>
+        </div>
+        <div class="cmp-group">
+          <span class="vd-label">对照时段 B</span>
+          <div class="cmp-inputs">
+            <input v-model="compare.b.start" type="datetime-local" class="vd-input mono" />
+            <span>至</span>
+            <input v-model="compare.b.end" type="datetime-local" class="vd-input mono" />
+          </div>
+        </div>
+        <button class="vd-btn vd-btn-primary" @click="runCompare">执行对比计算</button>
+      </div>
+
+      <div v-if="compareResult" class="vd-table-wrap" style="margin-top: 16px">
+        <table class="vd-table">
+          <thead>
+            <tr>
+              <th>环境指标</th>
+              <th>时段 A 均值</th>
+              <th>时段 B 均值</th>
+              <th>变化量 (B - A)</th>
+            </tr>
+          </thead>
           <tbody>
-            <tr><td>🌡 温度</td><td>{{ fmt(compareResult.tempA) }}°</td><td>{{ fmt(compareResult.tempB) }}°</td><td :class="diffClass(compareResult.tempB - compareResult.tempA)">{{ diffFmt(compareResult.tempB - compareResult.tempA) }}°</td></tr>
-            <tr><td>💧 湿度</td><td>{{ fmt(compareResult.humA) }}%</td><td>{{ fmt(compareResult.humB) }}%</td><td :class="diffClass(compareResult.humB - compareResult.humA)">{{ diffFmt(compareResult.humB - compareResult.humA) }}%</td></tr>
-            <tr><td>☀ 光照</td><td>{{ fmt(compareResult.lightA) }}</td><td>{{ fmt(compareResult.lightB) }}</td><td :class="diffClass(compareResult.lightB - compareResult.lightA)">{{ diffFmt(compareResult.lightB - compareResult.lightA) }}</td></tr>
-            <tr><td>🌱 土壤</td><td>{{ fmt(compareResult.soilA) }}%</td><td>{{ fmt(compareResult.soilB) }}%</td><td :class="diffClass(compareResult.soilB - compareResult.soilA)">{{ diffFmt(compareResult.soilB - compareResult.soilA) }}%</td></tr>
+            <tr v-for="row in compareRows" :key="row.label">
+              <td>{{ row.label }}</td>
+              <td class="num">{{ fmt(row.a) }} {{ row.unit }}</td>
+              <td class="num">{{ fmt(row.b) }} {{ row.unit }}</td>
+              <td class="num" :class="diffClass(row.b - row.a)">
+                {{ diffFmt(row.b - row.a) }} {{ row.unit }}
+              </td>
+            </tr>
           </tbody>
         </table>
       </div>
-    </div>
+    </section>
+
+    <!-- Charts Grid (2x2 Bento) -->
+    <section class="charts-bento">
+      <div class="vd-card vd-card-pad">
+        <div class="vd-card-header">
+          <div class="vd-card-title">
+            <UiIcon name="thermometer" :size="16" />
+            <span>空气温度变化曲线 (°C)</span>
+          </div>
+          <span class="vd-card-sub num">聚合粒度: {{ currentIntervalLabel }}</span>
+        </div>
+        <div ref="tempChartEl" class="chart-canvas"></div>
+      </div>
+
+      <div class="vd-card vd-card-pad">
+        <div class="vd-card-header">
+          <div class="vd-card-title">
+            <UiIcon name="droplet" :size="16" />
+            <span>空气与土壤湿度趋势 (%)</span>
+          </div>
+          <span class="vd-card-sub">双曲线协同参照</span>
+        </div>
+        <div ref="humChartEl" class="chart-canvas"></div>
+      </div>
+
+      <div class="vd-card vd-card-pad">
+        <div class="vd-card-header">
+          <div class="vd-card-title">
+            <UiIcon name="sun" :size="16" />
+            <span>光合有效光照强度 (Lux)</span>
+          </div>
+        </div>
+        <div ref="lightChartEl" class="chart-canvas"></div>
+      </div>
+
+      <div class="vd-card vd-card-pad">
+        <div class="vd-card-header">
+          <div class="vd-card-title">
+            <UiIcon name="sliders" :size="16" />
+            <span>现场执行器实时运行状态</span>
+          </div>
+          <router-link to="/device-control" class="vd-btn vd-btn-soft vd-btn-sm">前往控制</router-link>
+        </div>
+        <div ref="devChartEl" class="chart-canvas"></div>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, watch, computed } from 'vue';
-import * as echarts from 'echarts';
-import { getSensorData, getHistoryData } from '../api.js';
-import { getExportUrl } from '../api.js';
-import { useGreenhouse } from '../composables/useGreenhouse.js';
-import { useUiMode } from '../composables/useUiMode';
-import { sensorWS, normalizeData } from '../utils/websocket.js';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import * as echarts from 'echarts/core'
+import { LineChart, BarChart } from 'echarts/charts'
+import { GridComponent, TooltipComponent, ToolboxComponent, LegendComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
 
-const { isCommandMode } = useUiMode();
+import { getSensorData, getHistoryData, getExportUrl } from '../api.js'
+import { useGreenhouse } from '../composables/useGreenhouse.js'
+import { useTheme } from '../composables/useTheme.js'
+import { useToast } from '../composables/useToast.js'
+import { sensorWS, normalizeData } from '../utils/websocket.js'
+import UiIcon from './UiIcon.vue'
 
-const { greenhouses, currentGreenhouseId, initGreenhouseSelect } = useGreenhouse();
-const timeRanges = [{ value: '1h', label: '1小时' }, { value: '6h', label: '6小时' }, { value: '24h', label: '24小时' }, { value: '7d', label: '7天' }];
-const timeRange = ref('6h');
-const updateTime = ref('--');
-const rt = ref({});
-const avg = ref({ temp: null, hum: null, light: null, soil: null });
-const wsConnected = ref(false);
-const lastWsUpdate = ref(0);
-const WS_UPDATE_COOLDOWN = 5000;
-let isDestroyed = false;
-let refreshTimer = null;
-let httpPollingTimer = null;
-let charts = {};
+echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, ToolboxComponent, LegendComponent, CanvasRenderer])
 
-// 数据导出
-function exportData() {
-  if (!currentGreenhouseId.value) return;
-  const hours = { '1h': 1, '6h': 6, '24h': 24, '7d': 168 };
-  const now = new Date();
-  const start = new Date(now.getTime() - (hours[timeRange.value] || 6) * 3600 * 1000);
-  const url = getExportUrl(currentGreenhouseId.value, start.toISOString(), now.toISOString(), 'csv');
-  const token = localStorage.getItem('token');
-  const link = document.createElement('a');
-  link.href = url + (token ? `&token=${encodeURIComponent(token)}` : '');
-  link.download = `sensor_${currentGreenhouseId.value}_${timeRange.value}.csv`;
-  link.click();
+const { greenhouses, currentGreenhouseId, initGreenhouseSelect } = useGreenhouse()
+const { theme } = useTheme()
+const toast = useToast()
+
+const timeRanges = [
+  { value: '1h', label: '近 1 小时', interval: '5m', intervalLabel: '5 分钟' },
+  { value: '6h', label: '近 6 小时', interval: '30m', intervalLabel: '30 分钟' },
+  { value: '24h', label: '近 24 小时', interval: 'hour', intervalLabel: '1 小时' },
+  { value: '7d', label: '近 7 天', interval: 'day', intervalLabel: '1 天' }
+]
+const timeRange = ref('6h')
+const updateTime = ref('--:--:--')
+const rt = ref({})
+const historyPoints = ref([])
+const avg = ref({ temp: null, hum: null, light: null, soil: null })
+const wsConnected = ref(false)
+const lastWsUpdate = ref(0)
+
+const tempChartEl = ref(null)
+const humChartEl = ref(null)
+const lightChartEl = ref(null)
+const devChartEl = ref(null)
+let chartInstances = {}
+let isDestroyed = false
+let refreshTimer = null
+let httpPollingTimer = null
+
+const currentIntervalLabel = computed(() =>
+  timeRanges.find(r => r.value === timeRange.value)?.intervalLabel || '1 小时'
+)
+
+function fmt(v) {
+  return v != null && !isNaN(v) ? Number(v).toFixed(1) : '--'
 }
 
-// 历史对比
-const showCompare = ref(false);
-const compare = ref({
-  a: { start: '', end: '' },
-  b: { start: '', end: '' }
-});
-const compareResult = ref(null);
+function clampPct(val, max) {
+  if (val == null || isNaN(val)) return 0
+  return Math.min(100, Math.max(4, Math.round((Number(val) / max) * 100)))
+}
 
-function diffFmt(v) { return v != null && !isNaN(v) ? (v > 0 ? '+' : '') + v.toFixed(1) : '--'; }
+const sensorCards = computed(() => {
+  const t = Number(rt.value.Temperature)
+  const h = Number(rt.value.Humidity)
+  const l = Number(rt.value.Luminance)
+  const s = Number(rt.value.SoilMoisture)
+
+  const tempStatus = isNaN(t)
+    ? { text: '待采样', cls: 'vd-badge-neutral' }
+    : t > 32 ? { text: '偏高预警', cls: 'vd-badge-warn' }
+    : t < 14 ? { text: '偏低注意', cls: 'vd-badge-info' }
+    : { text: '适宜区间', cls: 'vd-badge-success' }
+
+  const humStatus = isNaN(h)
+    ? { text: '待采样', cls: 'vd-badge-neutral' }
+    : h > 85 ? { text: '高湿注意', cls: 'vd-badge-warn' }
+    : h < 35 ? { text: '偏干补湿', cls: 'vd-badge-warn' }
+    : { text: '适宜区间', cls: 'vd-badge-success' }
+
+  const lightStatus = isNaN(l)
+    ? { text: '待采样', cls: 'vd-badge-neutral' }
+    : l < 200 ? { text: '弱光状态', cls: 'vd-badge-info' }
+    : { text: '光照充足', cls: 'vd-badge-success' }
+
+  const soilStatus = isNaN(s)
+    ? { text: '待采样', cls: 'vd-badge-neutral' }
+    : s < 25 ? { text: '需滴灌补水', cls: 'vd-badge-warn' }
+    : { text: '墒情良好', cls: 'vd-badge-success' }
+
+  return [
+    {
+      key: 'temp',
+      title: '空气温度',
+      icon: 'thermometer',
+      current: fmt(rt.value.Temperature),
+      average: fmt(avg.value.temp),
+      unit: '°C',
+      ideal: '16 ~ 30°C',
+      pct: clampPct(t, 45),
+      color: 'var(--c-temp)',
+      soft: 'var(--c-temp-soft)',
+      statusText: tempStatus.text,
+      badgeClass: tempStatus.cls
+    },
+    {
+      key: 'hum',
+      title: '空气相对湿度',
+      icon: 'droplet',
+      current: fmt(rt.value.Humidity),
+      average: fmt(avg.value.hum),
+      unit: '%',
+      ideal: '45 ~ 80%',
+      pct: clampPct(h, 100),
+      color: 'var(--c-hum)',
+      soft: 'var(--c-hum-soft)',
+      statusText: humStatus.text,
+      badgeClass: humStatus.cls
+    },
+    {
+      key: 'light',
+      title: '环境光照度',
+      icon: 'sun',
+      current: rt.value.Luminance != null && !isNaN(rt.value.Luminance) ? String(Math.round(Number(rt.value.Luminance))) : '--',
+      average: avg.value.light != null ? String(Math.round(avg.value.light)) : '--',
+      unit: ' lx',
+      ideal: '300 ~ 1200 lx',
+      pct: clampPct(l, 1500),
+      color: 'var(--c-light)',
+      soft: 'var(--c-light-soft)',
+      statusText: lightStatus.text,
+      badgeClass: lightStatus.cls
+    },
+    {
+      key: 'soil',
+      title: '土壤体积含水率',
+      icon: 'sprout',
+      current: fmt(rt.value.SoilMoisture),
+      average: fmt(avg.value.soil),
+      unit: '%',
+      ideal: '30 ~ 70%',
+      pct: clampPct(s, 100),
+      color: 'var(--c-soil)',
+      soft: 'var(--c-soil-soft)',
+      statusText: soilStatus.text,
+      badgeClass: soilStatus.cls
+    }
+  ]
+})
+
+// ---- Period Compare ----
+const showCompare = ref(false)
+const compare = ref({ a: { start: '', end: '' }, b: { start: '', end: '' } })
+const compareResult = ref(null)
+
+const compareRows = computed(() => {
+  if (!compareResult.value) return []
+  const r = compareResult.value
+  return [
+    { label: '空气温度', a: r.tempA, b: r.tempB, unit: '°C' },
+    { label: '空气湿度', a: r.humA, b: r.humB, unit: '%' },
+    { label: '光照强度', a: r.lightA, b: r.lightB, unit: 'lx' },
+    { label: '土壤湿度', a: r.soilA, b: r.soilB, unit: '%' }
+  ]
+})
+
+function diffFmt(v) {
+  return v != null && !isNaN(v) ? (v > 0 ? '+' : '') + v.toFixed(1) : '--'
+}
+
 function diffClass(v) {
-  if (v == null || isNaN(v)) return '';
-  return v > 0 ? 'diff-up' : v < 0 ? 'diff-down' : '';
+  if (v == null || isNaN(v) || v === 0) return ''
+  return v > 0 ? 'diff-pos' : 'diff-neg'
+}
+
+function avgOf(arr, key) {
+  const vs = arr.map(d => d[key]).filter(v => v != null && !isNaN(v))
+  return vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null
 }
 
 async function runCompare() {
-  const { a, b } = compare.value;
-  if (!a.start || !a.end || !b.start || !b.end) return;
+  const { a, b } = compare.value
+  if (!a.start || !a.end || !b.start || !b.end) {
+    toast.info('请先完整选择两个对比时段的起止时间')
+    return
+  }
   try {
     const [resA, resB] = await Promise.all([
       getHistoryData(currentGreenhouseId.value, a.start, a.end, 'hour'),
       getHistoryData(currentGreenhouseId.value, b.start, b.end, 'hour')
-    ]);
-    const dataA = resA?.data || [], dataB = resB?.data || [];
+    ])
+    const dataA = resA?.data || []
+    const dataB = resB?.data || []
     compareResult.value = {
-      tempA: avgOf(dataA, 'avg_temperature'), tempB: avgOf(dataB, 'avg_temperature'),
-      humA: avgOf(dataA, 'avg_humidity'), humB: avgOf(dataB, 'avg_humidity'),
-      lightA: avgOf(dataA, 'avg_light') || avgOf(dataA, 'avg_luminance'),
-      lightB: avgOf(dataB, 'avg_light') || avgOf(dataB, 'avg_luminance'),
-      soilA: avgOf(dataA, 'avg_soil_moisture'), soilB: avgOf(dataB, 'avg_soil_moisture'),
-    };
-  } catch (e) { console.error(e); }
+      tempA: avgOf(dataA, 'avg_temperature'),
+      tempB: avgOf(dataB, 'avg_temperature'),
+      humA: avgOf(dataA, 'avg_humidity'),
+      humB: avgOf(dataB, 'avg_humidity'),
+      lightA: avgOf(dataA, 'avg_light') ?? avgOf(dataA, 'avg_luminance'),
+      lightB: avgOf(dataB, 'avg_light') ?? avgOf(dataB, 'avg_luminance'),
+      soilA: avgOf(dataA, 'avg_soil_moisture'),
+      soilB: avgOf(dataB, 'avg_soil_moisture')
+    }
+  } catch (e) {
+    toast.error('对比查询失败：' + e.message)
+  }
 }
 
-const insightText = computed(() => {
-  const temp = Number(rt.value.Temperature);
-  const hum = Number(rt.value.Humidity);
-  if (!Number.isNaN(temp) && (temp > 32 || temp < 12)) return '温度偏离舒适区';
-  if (!Number.isNaN(hum) && (hum > 88 || hum < 35)) return '湿度需要关注';
-  return '环境处于可控区间';
-});
+function exportData() {
+  if (!currentGreenhouseId.value) return
+  const hours = { '1h': 1, '6h': 6, '24h': 24, '7d': 168 }
+  const now = new Date()
+  const start = new Date(now.getTime() - (hours[timeRange.value] || 6) * 3600 * 1000)
+  const url = getExportUrl(currentGreenhouseId.value, start.toISOString(), now.toISOString(), 'csv')
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `sensor_${currentGreenhouseId.value}_${timeRange.value}.csv`
+  link.click()
+  toast.success('正在导出传感器 CSV 数据')
+}
 
-function fmt(v) { return v != null && !isNaN(v) ? Number(v).toFixed(1) : '--'; }
-function avgOf(arr, k) { const vs = arr.map(d => d[k]).filter(v => v != null && !isNaN(v)); return vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null; }
-
-// 统一的图表网格背景/坐标轴样式（科技风）
-const axisStyle = {
-  axisLine: { lineStyle: { color: 'rgba(110,160,255,.25)' } },
-  axisLabel: { color: '#5d6f96', fontFamily: 'monospace', fontSize: 10 },
-  splitLine: { lineStyle: { color: 'rgba(80,140,230,.08)' } },
-};
-
-const toolboxConfig = {
-  show: true,
-  right: 12,
-  top: 4,
-  feature: {
-    saveAsImage: { title: '保存图片', pixelRatio: 2 },
-    dataView: { title: '数据视图', lang: ['数据视图', '关闭', '刷新'], readOnly: true },
-  },
-  iconStyle: { borderColor: '#5d6f96' },
-  emphasis: { iconStyle: { borderColor: '#22e0ff' } },
-};
+// ---- Theme-Adaptive ECharts ----
+function getPalette() {
+  const isDark = theme.value === 'dark'
+  return {
+    text: isDark ? '#97a89e' : '#58675e',
+    gridLine: isDark ? 'rgba(236, 242, 238, 0.07)' : 'rgba(20, 33, 26, 0.07)',
+    axisLine: isDark ? 'rgba(236, 242, 238, 0.14)' : 'rgba(20, 33, 26, 0.14)',
+    tooltipBg: isDark ? '#18231d' : '#ffffff',
+    tooltipBorder: isDark ? 'rgba(236,242,238,0.16)' : 'rgba(20,33,26,0.12)',
+    tooltipText: isDark ? '#ecf2ee' : '#14211a',
+    temp: isDark ? '#f07b58' : '#d95d39',
+    hum: isDark ? '#46b0d0' : '#1b7895',
+    soil: isDark ? '#34b37e' : '#177a54',
+    light: isDark ? '#e5a93c' : '#c88719',
+    offBar: isDark ? '#2a3830' : '#dce1d8'
+  }
+}
 
 function initCharts() {
-  ['ch-temp','ch-hum','ch-light','ch-dev'].forEach(id => {
-    const el = document.getElementById(id); if (!el) return;
-    const c = echarts.init(el, 'dark', { renderer: 'canvas' });
-    if (id === 'ch-dev') {
-      c.setOption({ backgroundColor: 'transparent', toolbox: toolboxConfig, grid: { top: 36, right: 24, bottom: 28, left: 80 }, xAxis: { type: 'value', min: 0, max: 1, ...axisStyle }, yAxis: { type: 'category', data: [], ...axisStyle }, series: [{ type: 'bar', barWidth: 18, data: [] }] });
-    } else {
-      c.setOption({ backgroundColor: 'transparent', toolbox: toolboxConfig, grid: { top: 36, right: 24, bottom: 28, left: 52 }, xAxis: { type: 'time', ...axisStyle }, yAxis: { type: 'value', ...axisStyle }, series: [{ type: 'line', smooth: true, symbol: 'none', data: [] }] });
-    }
-    charts[id] = c;
-  });
+  disposeCharts()
+  if (tempChartEl.value) chartInstances.temp = echarts.init(tempChartEl.value)
+  if (humChartEl.value) chartInstances.hum = echarts.init(humChartEl.value)
+  if (lightChartEl.value) chartInstances.light = echarts.init(lightChartEl.value)
+  if (devChartEl.value) chartInstances.dev = echarts.init(devChartEl.value)
+  renderCharts()
+}
+
+function renderCharts() {
+  const p = getPalette()
+  const baseAxis = {
+    axisLine: { lineStyle: { color: p.axisLine } },
+    axisLabel: { color: p.text, fontSize: 11 },
+    splitLine: { lineStyle: { color: p.gridLine } }
+  }
+  const baseTooltip = {
+    trigger: 'axis',
+    backgroundColor: p.tooltipBg,
+    borderColor: p.tooltipBorder,
+    textStyle: { color: p.tooltipText, fontSize: 12 }
+  }
+  const toolbox = {
+    show: true,
+    right: 6,
+    top: 0,
+    feature: { saveAsImage: { title: '保存PNG', pixelRatio: 2 } },
+    iconStyle: { borderColor: p.text }
+  }
+
+  const data = historyPoints.value
+  const mapSeries = (key, fallbackKey) =>
+    data
+      .map(d => [d.time?.replace(' ', 'T'), d[key] ?? (fallbackKey ? d[fallbackKey] : null)])
+      .filter(pt => pt[1] != null)
+
+  const tempData = mapSeries('avg_temperature')
+  const humData = mapSeries('avg_humidity')
+  const soilData = mapSeries('avg_soil_moisture')
+  const lightData = mapSeries('avg_light', 'avg_luminance')
+
+  if (chartInstances.temp) {
+    const sparse = tempData.length <= 3
+    chartInstances.temp.setOption({
+      backgroundColor: 'transparent',
+      tooltip: baseTooltip,
+      toolbox,
+      grid: { top: 28, right: 18, bottom: 28, left: 44 },
+      xAxis: { type: 'time', ...baseAxis },
+      yAxis: { type: 'value', ...baseAxis },
+      series: [{
+        name: '空气温度',
+        type: 'line',
+        smooth: true,
+        symbol: sparse ? 'circle' : 'none',
+        symbolSize: 6,
+        lineStyle: { color: p.temp, width: 2.4 },
+        itemStyle: { color: p.temp },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: p.temp + '36' },
+            { offset: 1, color: p.temp + '02' }
+          ])
+        },
+        data: tempData
+      }]
+    }, true)
+  }
+
+  if (chartInstances.hum) {
+    const sparse = humData.length <= 3
+    chartInstances.hum.setOption({
+      backgroundColor: 'transparent',
+      tooltip: baseTooltip,
+      legend: { top: 0, right: 36, textStyle: { color: p.text, fontSize: 11 } },
+      toolbox,
+      grid: { top: 32, right: 18, bottom: 28, left: 44 },
+      xAxis: { type: 'time', ...baseAxis },
+      yAxis: { type: 'value', min: 0, max: 100, ...baseAxis },
+      series: [
+        {
+          name: '空气湿度',
+          type: 'line',
+          smooth: true,
+          symbol: sparse ? 'circle' : 'none',
+          lineStyle: { color: p.hum, width: 2.2 },
+          itemStyle: { color: p.hum },
+          data: humData
+        },
+        {
+          name: '土壤含水率',
+          type: 'line',
+          smooth: true,
+          symbol: sparse ? 'circle' : 'none',
+          lineStyle: { color: p.soil, width: 2.2, type: 'dashed' },
+          itemStyle: { color: p.soil },
+          data: soilData
+        }
+      ]
+    }, true)
+  }
+
+  if (chartInstances.light) {
+    const sparse = lightData.length <= 3
+    chartInstances.light.setOption({
+      backgroundColor: 'transparent',
+      tooltip: baseTooltip,
+      toolbox,
+      grid: { top: 28, right: 18, bottom: 28, left: 50 },
+      xAxis: { type: 'time', ...baseAxis },
+      yAxis: { type: 'value', ...baseAxis },
+      series: [{
+        name: '光照度',
+        type: 'line',
+        smooth: true,
+        symbol: sparse ? 'circle' : 'none',
+        lineStyle: { color: p.light, width: 2.4 },
+        itemStyle: { color: p.light },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: p.light + '36' },
+            { offset: 1, color: p.light + '02' }
+          ])
+        },
+        data: lightData
+      }]
+    }, true)
+  }
+
+  renderActuatorChart()
+}
+
+function renderActuatorChart() {
+  if (!chartInstances.dev) return
+  const p = getPalette()
+  const devs = [
+    { name: '补光灯回路', on: rt.value.LightStatus === 'ON' || rt.value.LightStatus === 1 },
+    { name: '环流风机组', on: rt.value.MotorStatus === 'ON' || rt.value.MotorStatus === 1 },
+    { name: '滴灌水泵站', on: rt.value.PumpStatus === 'ON' || rt.value.PumpStatus === 1 },
+    { name: '电动遮阳帘', on: rt.value.CurtainStatus === 'ON' || rt.value.CurtainStatus === 1 }
+  ]
+  chartInstances.dev.setOption({
+    backgroundColor: 'transparent',
+    grid: { top: 16, right: 68, bottom: 20, left: 86 },
+    xAxis: { type: 'value', min: 0, max: 1, show: false },
+    yAxis: {
+      type: 'category',
+      data: devs.map(d => d.name),
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: p.text, fontSize: 12 }
+    },
+    series: [{
+      type: 'bar',
+      barWidth: 16,
+      showBackground: true,
+      backgroundStyle: { color: p.offBar, borderRadius: 8 },
+      data: devs.map(d => ({
+        value: d.on ? 1 : 0.08,
+        itemStyle: {
+          color: d.on ? p.soil : p.offBar,
+          borderRadius: 8
+        }
+      })),
+      label: {
+        show: true,
+        position: 'right',
+        color: p.text,
+        fontSize: 12,
+        formatter: (_, idx) => (devs[idx]?.on ? '运行中' : '待命')
+      }
+    }]
+  }, true)
+}
+
+function disposeCharts() {
+  Object.values(chartInstances).forEach(c => c?.dispose())
+  chartInstances = {}
+}
+
+function handleResize() {
+  Object.values(chartInstances).forEach(c => c?.resize())
 }
 
 async function refreshRealtime() {
-  if (!currentGreenhouseId.value || isDestroyed) return;
-  // 如果WebSocket连接正常且最近更新在冷却时间内，跳过HTTP请求
-  if (wsConnected.value && Date.now() - lastWsUpdate.value < WS_UPDATE_COOLDOWN) return;
-
+  if (!currentGreenhouseId.value || isDestroyed) return
+  if (wsConnected.value && Date.now() - lastWsUpdate.value < 5000) return
   try {
-    const r = await getSensorData(currentGreenhouseId.value);
-    if (r?.data && !isDestroyed) rt.value = r.data;
-    if (!isDestroyed) updateTime.value = new Date().toLocaleTimeString();
+    const r = await getSensorData(currentGreenhouseId.value)
+    if (r?.data && !isDestroyed) {
+      rt.value = r.data
+      updateTime.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+      renderActuatorChart()
+    }
   } catch {}
 }
 
 async function refreshHistory() {
-  if (!currentGreenhouseId.value || isDestroyed) return;
+  if (!currentGreenhouseId.value || isDestroyed) return
   try {
-    const intervals = { '1h': '5m', '6h': '30m', '24h': 'hour', '7d': 'day' };
-    const hours = { '1h': 1, '6h': 6, '24h': 24, '7d': 168 };
-    const now = new Date();
-    const start = new Date(now.getTime() - hours[timeRange.value] * 3600 * 1000);
-    const res = await getHistoryData(currentGreenhouseId.value, start.toISOString(), now.toISOString(), intervals[timeRange.value] || 'hour');
-    const data = res?.data;
-    if (!data?.length || isDestroyed) return;
-
-    if (!isDestroyed) avg.value = { temp: avgOf(data, 'avg_temperature'), hum: avgOf(data, 'avg_humidity'), light: avgOf(data, 'avg_light') || avgOf(data, 'avg_luminance'), soil: avgOf(data, 'avg_soil_moisture') };
-
-    const colors = { 'ch-temp': '#ff476b', 'ch-hum': '#22e0ff', 'ch-light': '#ffd84d' };
-    ['ch-temp','ch-hum','ch-light'].forEach(id => {
-      const c = charts[id]; if (!c) return;
-      const k = id === 'ch-temp' ? 'avg_temperature' : id === 'ch-hum' ? 'avg_humidity' : 'avg_light';
-      const sdata = data.map(d => [d.time?.replace(' ','T'), d[k] || d['avg_luminance']]).filter(d => d[1] != null);
-      if (!sdata.length) return;
-      const sparse = sdata.length <= 3;
-      c.setOption({ xAxis:{type:'time'}, series:[{type:'line',smooth:true,symbol:sparse?'circle':'none',symbolSize:sparse?8:2,lineStyle:{color:colors[id],width:2.5,shadowColor:colors[id],shadowBlur:10},itemStyle:{color:colors[id]},areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:colors[id]+'44'},{offset:1,color:'transparent'}])},data:sdata}] });
-    });
-
-    // 设备状态图
-    if (charts['ch-dev'] && rt.value && !isDestroyed) {
-      const devs = [
-        { name: '补光灯', on: rt.value.LightStatus === 'ON' || rt.value.LightStatus === 1 },
-        { name: '风扇', on: rt.value.MotorStatus === 'ON' || rt.value.MotorStatus === 1 },
-        { name: '水泵', on: rt.value.PumpStatus === 'ON' || rt.value.PumpStatus === 1 },
-        { name: '遮阳帘', on: rt.value.CurtainStatus === 'ON' || rt.value.CurtainStatus === 1 },
-      ];
-      charts['ch-dev'].setOption({ yAxis:{data:devs.map(x=>x.name)}, series:[{type:'bar',barWidth:18,data:devs.map(x=>({value:x.on?1:0,itemStyle:{color:x.on?'#2bffaa':'#ff476b',borderRadius:4,shadowColor:x.on?'#2bffaa':'#ff476b',shadowBlur:8}})),label:{show:true,position:'right',fontSize:11,fontFamily:'monospace',color:'#93a6cc',formatter:p=>p.value>=.5?'◉ 开':'○ 关'}}] });
+    const hoursMap = { '1h': 1, '6h': 6, '24h': 24, '7d': 168 }
+    const interval = timeRanges.find(r => r.value === timeRange.value)?.interval || 'hour'
+    const now = new Date()
+    const start = new Date(now.getTime() - (hoursMap[timeRange.value] || 6) * 3600 * 1000)
+    const res = await getHistoryData(currentGreenhouseId.value, start.toISOString(), now.toISOString(), interval)
+    const data = res?.data || []
+    if (isDestroyed) return
+    historyPoints.value = data
+    avg.value = {
+      temp: avgOf(data, 'avg_temperature'),
+      hum: avgOf(data, 'avg_humidity'),
+      light: avgOf(data, 'avg_light') ?? avgOf(data, 'avg_luminance'),
+      soil: avgOf(data, 'avg_soil_moisture')
     }
-  } catch (e) { console.error(e); }
+    renderCharts()
+  } catch {}
 }
 
-async function refreshAll() { await Promise.all([refreshRealtime(), refreshHistory()]); }
-
-// 清理图表资源
-function disposeCharts() {
-  Object.values(charts).forEach(c => {
-    if (c) {
-      c.dispose();
-      c = null;
-    }
-  });
-  charts = {};
+async function refreshAll() {
+  await Promise.all([refreshRealtime(), refreshHistory()])
 }
 
-onMounted(async () => {
-  await new Promise(r => setTimeout(r, 150));
-  await initGreenhouseSelect();
-  initCharts();
-  await refreshAll();
-
-  // WebSocket 实时推送（如果连上了就用，没连上也不影响）
-  sensorWS.onData(raw => {
-    if (isDestroyed) return;
-    const d = raw && raw.type === 'sensor_data' && raw.data ? raw.data : raw;
-    const data = normalizeData(d);
-    if (!data) return;
-    wsConnected.value = true;
-    rt.value = data;
-    updateTime.value = new Date().toLocaleTimeString();
-  });
-  sensorWS.connect(currentGreenhouseId.value);
-
-  // HTTP 轮询兜底：实时数据每 5 秒刷新一次（ngrok WS 不稳定时自动生效）
-  httpPollingTimer = setInterval(refreshRealtime, 5000);
-
-  refreshTimer = setInterval(refreshHistory, 30000);
-  window.addEventListener('resize', () => Object.values(charts).forEach(c => c?.resize()));
-
-  // 首次加载后等 WS 3 秒，没通就标记为未连接（不影响 HTTP 轮询）
-  setTimeout(() => {
-    if (!wsConnected.value && !isDestroyed) {
-      console.log('[Dashboard] WS not connected, using HTTP polling');
-    }
-  }, 3000);
-});
-
-onUnmounted(() => {
-  isDestroyed = true;
-  sensorWS.disconnect();
-  if (refreshTimer) clearInterval(refreshTimer);
-  if (httpPollingTimer) clearInterval(httpPollingTimer);
-  disposeCharts();
-  window.removeEventListener('resize', () => Object.values(charts).forEach(c => c?.resize()));
-});
+watch(theme, () => renderCharts())
 
 watch(currentGreenhouseId, (id) => {
   if (id && !isDestroyed) {
-    sensorWS.connect(id);
-    refreshAll();
+    sensorWS.connect(id)
+    refreshAll()
   }
-});
-watch(timeRange, () => refreshHistory());
+})
+
+watch(timeRange, () => refreshHistory())
+
+onMounted(async () => {
+  await initGreenhouseSelect()
+  initCharts()
+  await refreshAll()
+
+  sensorWS.onData(raw => {
+    if (isDestroyed) return
+    const payload = raw && raw.type === 'sensor_data' && raw.data ? raw.data : raw
+    const normalized = normalizeData(payload)
+    if (!normalized) return
+    wsConnected.value = true
+    lastWsUpdate.value = Date.now()
+    rt.value = normalized
+    updateTime.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+    renderActuatorChart()
+  })
+  if (currentGreenhouseId.value) {
+    sensorWS.connect(currentGreenhouseId.value)
+  }
+
+  httpPollingTimer = setInterval(refreshRealtime, 5000)
+  refreshTimer = setInterval(refreshHistory, 30000)
+  window.addEventListener('resize', handleResize)
+})
+
+onUnmounted(() => {
+  isDestroyed = true
+  sensorWS.disconnect()
+  if (refreshTimer) clearInterval(refreshTimer)
+  if (httpPollingTimer) clearInterval(httpPollingTimer)
+  window.removeEventListener('resize', handleResize)
+  disposeCharts()
+})
 </script>
 
 <style scoped>
-.dash-page { max-width: 1480px; }
-.command-dashboard { max-width: 1560px; }
-.dash-hero { display:flex; align-items:flex-end; justify-content:space-between; gap:22px; padding:28px; border-radius:30px; border:1px solid rgba(43,255,170,.16); background:linear-gradient(135deg, rgba(43,255,170,.13), rgba(34,224,255,.05)), rgba(3,18,18,.62); margin-bottom:16px; }
-.eyebrow, .panel-head small { font-family:var(--font-mono); letter-spacing:.16em; font-size:.68rem; color:rgba(43,255,170,.72); }
-.dash-hero h2 { margin:10px 0 8px; font-size:clamp(2rem,4vw,3.7rem); letter-spacing:-.06em; line-height:1; }
-.dash-hero p { max-width:620px; color:rgba(234,255,247,.62); }
-.dash-controls { display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end; }
-.command-metrics { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px; }
-.metric { min-height:150px; padding:18px; border-radius:24px; border:1px solid rgba(255,255,255,.08); background:rgba(255,255,255,.045); position:relative; overflow:hidden; }
-.metric::after { content:''; position:absolute; inset:auto 16px 12px 16px; height:3px; border-radius:999px; background:rgba(255,255,255,.12); }
-.metric.temp::after { background:#ff7a93; } .metric.hum::after { background:#22e0ff; } .metric.light::after { background:#ffd84d; } .metric.soil::after { background:#2bffaa; }
-.metric span { color:rgba(234,255,247,.55); font-size:.78rem; }
-.metric strong { display:block; margin:16px 0 8px; font-size:2.55rem; line-height:1; font-family:var(--font-mono); color:#fff; }
-.metric strong i { font-size:1rem; font-style:normal; color:rgba(234,255,247,.45); }
-.metric small { color:rgba(234,255,247,.48); }
-.analysis-layout { display:grid; grid-template-columns:1.35fr .75fr; gap:14px; }
-.chart-command { padding:18px; border-radius:26px; border:1px solid rgba(43,255,170,.14); background:rgba(3,18,18,.58); backdrop-filter:blur(14px); min-width:0; }
-.main-chart { min-height:390px; }
-.panel-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-weight:800; }
-.insight-stack { display:grid; gap:14px; }
-.insight-card { padding:20px; border-radius:26px; border:1px solid rgba(255,157,66,.22); background:linear-gradient(135deg, rgba(255,157,66,.12), rgba(255,255,255,.04)); }
-.insight-card span { color:rgba(234,255,247,.5); }
-.insight-card strong { display:block; margin:12px 0; font-size:1.55rem; }
-.insight-card p { color:rgba(234,255,247,.55); }
-.mini-ch { height:220px; }
-.page-head { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:var(--space-lg); flex-wrap:wrap; gap:var(--space-md); }
-.nx-title { margin-bottom: 0; }
-.ts { display:flex; align-items:center; gap:6px; font-size:.72rem; color:var(--text-muted); font-family:var(--font-mono); margin-top:6px; }
-.ctrls { display:flex; gap:var(--space-sm); }
-.sel { width: auto; padding: 8px 14px; }
+.sync-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+  padding: 0 8px;
+}
 
-.stat-row { display:grid; grid-template-columns:repeat(4,1fr); gap:var(--space-md); margin-bottom:var(--space-lg); }
-.stat { padding:var(--space-lg); position:relative; overflow:hidden; }
-.stat-label { font-size:.74rem; color:var(--text-dim); font-family:var(--font-mono); margin-bottom:10px; }
-.stat-vals { display:flex; gap:10px; align-items:baseline; }
-.rt { font-size:2.2rem; font-weight:800; font-family:var(--font-mono); color:var(--text); line-height:1; }
-.rt i { font-size:1rem; color:var(--text-muted); font-style:normal; }
-.avg { font-size:.78rem; color:var(--cyan); font-family:var(--font-mono); }
-.stat-sub { font-size:.58rem; color:var(--text-muted); font-family:var(--font-mono); margin-top:8px; letter-spacing:1px; }
-.stat[data-accent="temp"] .rt { color:#ff7a93; text-shadow:0 0 16px rgba(255,71,107,.3); }
-.stat[data-accent="hum"] .rt { color:var(--cyan); text-shadow:var(--glow-cyan); }
-.stat[data-accent="light"] .rt { color:var(--yellow); text-shadow:0 0 16px rgba(255,216,77,.3); }
-.stat[data-accent="soil"] .rt { color:var(--green); text-shadow:var(--glow-green); }
+.sensor-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
 
-.chart-grid { display:grid; grid-template-columns:1fr 1fr; gap:var(--space-md); }
-.chart-panel { padding:var(--space-md) var(--space-lg) var(--space-lg); }
-.ch { width:100%; height:280px; }
-.sm { padding: 6px 14px; font-size: .78rem; }
+.sensor-card {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 
-/* 对比面板 */
-.compare-panel { padding: var(--space-lg); }
-.compare-form { display: flex; gap: var(--space-md); flex-wrap: wrap; align-items: flex-end; }
-.compare-col { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.compare-col label { font-size: .7rem; color: var(--text-muted); font-family: var(--font-mono); width: 100%; }
-.compare-col input { min-width: 160px; }
-.compare-arrow { color: var(--cyan); font-family: var(--font-mono); }
-.compare-result { margin-top: var(--space-md); overflow-x: auto; }
-.nx-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
-.nx-table th { text-align: left; padding: 10px 12px; color: var(--text-muted); font-family: var(--font-mono); font-size: .7rem; text-transform: uppercase; letter-spacing: 1px; border-bottom: 1px solid var(--border); }
-.nx-table td { padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,.04); color: var(--text-dim); font-family: var(--font-mono); }
-.diff-up { color: var(--red); }
-.diff-down { color: var(--green); }
+.sc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 
-@media (max-width:980px) { .command-metrics{grid-template-columns:1fr 1fr;} .analysis-layout{grid-template-columns:1fr;} .dash-hero{align-items:flex-start;flex-direction:column;} }
-@media (max-width:768px) { .stat-row{grid-template-columns:1fr 1fr;} .chart-grid{grid-template-columns:1fr;} .command-metrics{grid-template-columns:1fr;} .compare-form{flex-direction:column;} .compare-col{width:100%;} }
+.sc-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.sc-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+}
+
+.sc-value {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.sc-value strong {
+  font-size: 30px;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  color: var(--text-primary);
+}
+
+.sc-unit {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+
+.sc-meter {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.sc-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.4s ease;
+}
+
+.sc-foot {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+
+.sc-foot b {
+  color: var(--text-secondary);
+}
+
+.compare-controls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.cmp-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cmp-inputs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-tertiary);
+}
+
+.diff-pos { color: var(--c-temp); font-weight: 650; }
+.diff-neg { color: var(--c-success); font-weight: 650; }
+
+.charts-bento {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.chart-canvas {
+  width: 100%;
+  height: 270px;
+}
+
+@media (max-width: 1120px) {
+  .sensor-kpis {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .charts-bento {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .sensor-kpis {
+    grid-template-columns: 1fr;
+  }
+  .cmp-inputs {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
 </style>

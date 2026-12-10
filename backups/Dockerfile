@@ -1,7 +1,6 @@
 FROM alpine:3.20
 RUN apk add --no-cache \
     mysql-client \
-    postgresql16-client \
     gzip \
     gnupg \
     bash \

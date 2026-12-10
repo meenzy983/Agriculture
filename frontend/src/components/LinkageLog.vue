@@ -1,103 +1,294 @@
 <template>
-  <div class="log-page nx-enter">
-    <h2 class="nx-title">📜 联动日志</h2>
-    <div class="log-list">
-      <div v-for="l in logs" :key="l.logId" class="log-item nx-panel" :class="l.status">
-        <div class="log-time">{{ formatTime(l.triggerTime) }}</div>
-        <div class="log-body">
-          <span class="gid">{{ l.greenhouseId }}</span>
-          <span class="cond">{{ l.triggerConditions }}</span>
-          <span class="arr">→</span>
-          <span class="act">{{ l.execAction }}</span>
+  <div class="vd-page">
+    <!-- Mode & Filter Toolbar -->
+    <section class="vd-card vd-card-pad">
+      <div class="vd-toolbar">
+        <div class="vd-segmented">
+          <button :class="{ active: tab === 'linkage' }" @click="tab = 'linkage'">
+            <span>自动化联动轨迹</span>
+          </button>
+          <button :class="{ active: tab === 'warning' }" @click="tab = 'warning'">
+            <span>阈值告警处置库</span>
+          </button>
         </div>
-        <span class="st" :class="l.status">{{ l.status === 'success' ? '✓' : '✕' }}</span>
-        <div v-if="l.errorMsg" class="err">{{ l.errorMsg }}</div>
+
+        <div v-if="tab === 'warning'" class="vd-toolbar-group">
+          <select v-model="warningFilter" class="vd-select" @change="warningPage = 1; loadWarnings()">
+            <option value="">全部告警状态</option>
+            <option value="active">未处置 (active)</option>
+            <option value="acknowledged">已确认 (acknowledged)</option>
+            <option value="resolved">已消警 (resolved)</option>
+          </select>
+          <button class="vd-btn vd-btn-secondary" @click="loadWarnings">
+            <UiIcon name="refresh" :size="14" /><span>刷新</span>
+          </button>
+        </div>
+        <button v-else class="vd-btn vd-btn-secondary" @click="loadLinkageLogs">
+          <UiIcon name="refresh" :size="14" /><span>刷新近 7 天记录</span>
+        </button>
       </div>
-      <div v-if="!logs.length" class="nx-empty">暂无日志</div>
-    </div>
+    </section>
+
+    <!-- Tab 1: Linkage Execution Timeline Table -->
+    <section v-if="tab === 'linkage'" class="vd-card vd-card-pad">
+      <div class="vd-table-wrap">
+        <table class="vd-table">
+          <thead>
+            <tr>
+              <th>触发时间</th>
+              <th>温室舱室</th>
+              <th>触发环境条件快照</th>
+              <th>执行控制动作</th>
+              <th>状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="l in logs" :key="l.logId">
+              <td class="num" style="color: var(--text-secondary)">{{ formatTime(l.triggerTime) }}</td>
+              <td><code class="gh-code mono">{{ l.greenhouseId }}</code></td>
+              <td>{{ humanizeCondition(l.triggerConditions) }}</td>
+              <td style="font-weight: 600">{{ humanizeAction(l.execAction) }}</td>
+              <td>
+                <span
+                  class="vd-badge"
+                  :class="l.status === 'success' ? 'vd-badge-success' : 'vd-badge-danger'"
+                >
+                  {{ l.status === 'success' ? '执行成功' : '执行失败' }}
+                </span>
+                <div v-if="l.errorMsg" class="err-note">{{ l.errorMsg }}</div>
+              </td>
+            </tr>
+            <tr v-if="!logs.length">
+              <td colspan="5" class="vd-empty">近 7 天内暂无自动化联动触发记录</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Tab 2: Threshold Warnings Management -->
+    <section v-else class="vd-card vd-card-pad">
+      <div class="vd-table-wrap">
+        <table class="vd-table">
+          <thead>
+            <tr>
+              <th>告警时间</th>
+              <th>所属温室</th>
+              <th>越界详情</th>
+              <th>处置状态</th>
+              <th style="text-align: right">闭环操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="w in warnings" :key="w.id">
+              <td class="num" style="color: var(--text-secondary)">{{ formatTime(w.time) }}</td>
+              <td><code class="gh-code mono">{{ w.deviceName }}</code></td>
+              <td>{{ formatWarnDetail(w.content) }}</td>
+              <td>
+                <span class="vd-badge" :class="warnBadgeClass(w.status)">
+                  {{ warnStatusCn(w.status) }}
+                </span>
+              </td>
+              <td style="text-align: right">
+                <div class="row-btns">
+                  <button
+                    v-if="!w.status || w.status === 'active'"
+                    class="vd-btn vd-btn-secondary vd-btn-sm"
+                    @click="ack(w.id)"
+                  >
+                    确认知悉
+                  </button>
+                  <button
+                    v-if="w.status !== 'resolved'"
+                    class="vd-btn vd-btn-soft vd-btn-sm"
+                    @click="resolve(w.id)"
+                  >
+                    标记消警
+                  </button>
+                  <span v-else class="num" style="font-size: 12px; color: var(--text-tertiary)">已闭环</span>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="!warnings.length">
+              <td colspan="5" class="vd-empty">当前筛选条件下暂无告警记录</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div v-if="warningTotal > warningSize" class="pager-bar">
+        <button class="vd-btn vd-btn-secondary vd-btn-sm" :disabled="warningPage <= 1" @click="warningPage--; loadWarnings()">
+          上一页
+        </button>
+        <span class="num">{{ warningPage }} / {{ Math.ceil(warningTotal / warningSize) }}</span>
+        <button
+          class="vd-btn vd-btn-secondary vd-btn-sm"
+          :disabled="warningPage >= Math.ceil(warningTotal / warningSize)"
+          @click="warningPage++; loadWarnings()"
+        >
+          下一页
+        </button>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue';
-import { getLinkageLogs } from '../api.js';
+import { ref, onMounted } from 'vue'
+import { getLinkageLogs, getWarningList, acknowledgeWarning, resolveWarning } from '../api.js'
+import UiIcon from './UiIcon.vue'
+import { useToast } from '../composables/useToast.js'
 
-const logs = ref([]);
+const toast = useToast()
+const tab = ref('linkage')
+const logs = ref([])
 
-// 格式化时间为用户友好的显示格式
+const warnings = ref([])
+const warningFilter = ref('')
+const warningPage = ref(1)
+const warningSize = 20
+const warningTotal = ref(0)
+
+const indMap = { Temperature: '温度', Humidity: '湿度', Luminance: '光照', SoilMoisture: '土壤湿度' }
+const devMap = { Light: '补光灯', Motor: '环流风机', Pump: '滴灌水泵', Curtain: '电动遮阳帘' }
+
 function formatTime(timeStr) {
-  if (!timeStr) return '--';
+  if (!timeStr) return '--'
+  return String(timeStr).replace('T', ' ').substring(0, 19)
+}
 
+function humanizeCondition(raw) {
+  if (!raw) return '--'
   try {
-    // 处理各种时间格式
-    const date = new Date(timeStr);
-
-    // 检查日期是否有效
-    if (isNaN(date.getTime())) {
-      // 如果ISO解析失败，尝试其他格式
-      const fallbackDate = new Date(timeStr.replace(/T/g, ' '));
-      if (!isNaN(fallbackDate.getTime())) {
-        return fallbackDate.toLocaleString('zh-CN', {
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-          hour12: false
-        });
-      }
-      return timeStr; // 如果都失败，返回原始字符串
+    const obj = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (Array.isArray(obj.items)) {
+      const joiner = obj.logic === 'OR' ? ' 或 ' : ' 且 '
+      return obj.items.map(i => `${indMap[i.indicator] || i.indicator} ${i.operator} ${i.value}`).join(joiner)
     }
-
-    // 使用localeString格式化，避免时区问题
-    return date.toLocaleString('zh-CN', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false
-    });
-  } catch (e) {
-    console.error('时间格式化失败:', e);
-    return timeStr || '--';
+    return String(raw)
+  } catch {
+    return String(raw)
   }
 }
 
-onMounted(async () => {
+function humanizeAction(raw) {
+  if (!raw) return '--'
   try {
-    const n = new Date();
-    const s = new Date(n.getTime() - 7*24*3600*1000);
-    const r = await getLinkageLogs({
-      startTime: s.toISOString(),
-      endTime: n.toISOString()
-    });
-    logs.value = r?.data || [];
-  } catch (e) {
-    console.error('获取联动日志失败:', e);
-    logs.value = [];
+    const arr = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (Array.isArray(arr)) {
+      return arr.map(a => `${a.action ? '开启' : '关闭'}${devMap[a.device] || a.device}`).join('，')
+    }
+    return String(raw)
+  } catch {
+    return String(raw)
   }
-});
+}
+
+function formatWarnDetail(raw) {
+  if (!raw) return '指标超出阈值范围'
+  try {
+    const obj = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (obj.message) return obj.message
+    if (obj.indicator) {
+      return `${indMap[obj.indicator] || obj.indicator} 实测值 ${obj.value ?? ''} 越界`
+    }
+    return typeof raw === 'string' ? raw : JSON.stringify(raw)
+  } catch {
+    return String(raw)
+  }
+}
+
+function warnStatusCn(st) {
+  if (st === 'resolved') return '已消警'
+  if (st === 'acknowledged') return '已确认'
+  return '待处置'
+}
+
+function warnBadgeClass(st) {
+  if (st === 'resolved') return 'vd-badge-success'
+  if (st === 'acknowledged') return 'vd-badge-info'
+  return 'vd-badge-warn'
+}
+
+async function loadLinkageLogs() {
+  try {
+    const now = new Date()
+    const start = new Date(now.getTime() - 7 * 24 * 3600 * 1000)
+    const r = await getLinkageLogs({ startTime: start.toISOString(), endTime: now.toISOString() })
+    logs.value = r?.data || []
+  } catch {
+    logs.value = []
+  }
+}
+
+async function loadWarnings() {
+  try {
+    const res = await getWarningList({
+      status: warningFilter.value || undefined,
+      page: warningPage.value,
+      size: warningSize
+    })
+    warnings.value = res?.data?.records || []
+    warningTotal.value = res?.data?.total || 0
+  } catch {
+    warnings.value = []
+  }
+}
+
+async function ack(id) {
+  try {
+    await acknowledgeWarning(id)
+    toast.success('已确认告警')
+    await loadWarnings()
+  } catch (e) {
+    toast.error(e.message)
+  }
+}
+
+async function resolve(id) {
+  try {
+    await resolveWarning(id)
+    toast.success('已完成消警闭环')
+    await loadWarnings()
+  } catch (e) {
+    toast.error(e.message)
+  }
+}
+
+onMounted(() => {
+  loadLinkageLogs()
+  loadWarnings()
+})
 </script>
 
 <style scoped>
-.log-page { max-width: 1200px; }
-.log-list { display: flex; flex-direction: column; gap: 8px; }
-.log-item { padding: var(--space-md) var(--space-lg); display: grid; grid-template-columns: 160px 1fr 32px; align-items: center; gap: var(--space-md); transition: border-color .15s; }
-.log-item::before, .log-item::after { display: none; }
-.log-item.success { border-left: 3px solid var(--green); }
-.log-item.fail, .log-item.failed { border-left: 3px solid var(--red); }
-.log-item:hover { border-color: var(--border-strong); }
-.log-time { font-size: .75rem; color: var(--text-muted); font-family: var(--font-mono); }
-.log-body { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: .82rem; font-family: var(--font-mono); }
-.gid { background: var(--grad-primary-soft); padding: 2px 10px; border-radius: 5px; color: var(--cyan); font-weight: 700; border: 1px solid rgba(34,224,255,.2); }
-.cond { color: var(--text-dim); }
-.arr { color: var(--violet); font-weight: 700; }
-.act { color: var(--text); }
-.st { font-size: 1rem; text-align: center; width: 26px; height: 26px; line-height: 26px; border-radius: 50%; font-weight: 700; }
-.st.success { color: var(--green); background: rgba(43,255,170,.1); }
-.st.fail, .st.failed { color: var(--red); background: rgba(255,71,107,.1); }
-.err { grid-column: 1/-1; font-size: .72rem; color: var(--red); font-family: var(--font-mono); padding-top: 4px; }
+.gh-code {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.err-note {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--c-danger);
+}
+
+.row-btns {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.pager-bar {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
 </style>

@@ -21,8 +21,16 @@ public class GreenhouseOverviewResponse {
         private Double temperature;
         private Double humidity;
         private Double luminance;
+        private Double soilMoisture;
         private String lightStatus;
         private String motorStatus;
+        private String pumpStatus;
+        private String curtainStatus;
         private String timestamp;
+
+        public LatestData(Double temperature, Double humidity, Double luminance,
+                          String lightStatus, String motorStatus, String timestamp) {
+            this(temperature, humidity, luminance, null, lightStatus, motorStatus, null, null, timestamp);
+        }
     }
 }

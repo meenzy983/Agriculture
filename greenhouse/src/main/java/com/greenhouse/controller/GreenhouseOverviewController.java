@@ -1,12 +1,14 @@
 package com.greenhouse.controller;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.greenhouse.common.result.Result;
 import com.greenhouse.dto.response.GreenhouseOverviewResponse;
+import com.greenhouse.entity.DeviceBind;
 import com.greenhouse.entity.Greenhouse;
+import com.greenhouse.mapper.DeviceBindMapper;
 import com.greenhouse.mapper.GreenhouseMapper;
 import com.greenhouse.service.CacheService;
 import com.greenhouse.service.GreenhouseOverviewService;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.*;
@@ -21,13 +23,16 @@ public class GreenhouseOverviewController {
     private final GreenhouseOverviewService greenhouseOverviewService;
     private final CacheService cacheService;
     private final GreenhouseMapper greenhouseMapper;
+    private final DeviceBindMapper deviceBindMapper;
 
     public GreenhouseOverviewController(GreenhouseOverviewService service,
-                                         CacheService cacheService,
-                                         GreenhouseMapper greenhouseMapper) {
+                                        CacheService cacheService,
+                                        GreenhouseMapper greenhouseMapper,
+                                        DeviceBindMapper deviceBindMapper) {
         this.greenhouseOverviewService = service;
         this.cacheService = cacheService;
         this.greenhouseMapper = greenhouseMapper;
+        this.deviceBindMapper = deviceBindMapper;
     }
 
     @GetMapping("/overview")
@@ -63,27 +68,29 @@ public class GreenhouseOverviewController {
         if (greenhouseId == null || greenhouseId.isBlank() || name == null || name.isBlank()) {
             return Result.error(400, "greenhouseId 和 name 不能为空");
         }
-        // 检查重复
         Long count = greenhouseMapper.selectCount(
-                new LambdaQueryWrapper<Greenhouse>().eq(Greenhouse::getGreenhouseId, greenhouseId));
+                new LambdaQueryWrapper<Greenhouse>().eq(Greenhouse::getGreenhouseId, greenhouseId.trim()));
         if (count > 0) {
             return Result.error(409, "大棚ID已存在: " + greenhouseId);
         }
         Greenhouse gh = new Greenhouse();
-        gh.setGreenhouseId(greenhouseId);
-        gh.setName(name);
+        gh.setGreenhouseId(greenhouseId.trim());
+        gh.setName(name.trim());
         greenhouseMapper.insert(gh);
         cacheService.delete(cacheService.overviewKey());
         return Result.success("大棚添加成功", gh);
     }
 
     @DeleteMapping("/greenhouse/{greenhouseId}")
-    @Operation(summary = "删除大棚", description = "根据 greenhouseId 删除大棚")
+    @Operation(summary = "删除大棚", description = "根据 greenhouseId 删除大棚及其绑定关系")
     public Result<Void> deleteGreenhouse(@PathVariable String greenhouseId) {
-        int rows = greenhouseMapper.delete(
+        int ghRows = greenhouseMapper.delete(
                 new LambdaQueryWrapper<Greenhouse>().eq(Greenhouse::getGreenhouseId, greenhouseId));
-        if (rows > 0) {
-            cacheService.delete(cacheService.overviewKey());
+        int bindRows = deviceBindMapper.delete(
+                new LambdaQueryWrapper<DeviceBind>().eq(DeviceBind::getGreenhouseId, greenhouseId));
+        cacheService.delete(cacheService.overviewKey());
+        cacheService.delete(cacheService.sensorKey(greenhouseId));
+        if (ghRows > 0 || bindRows > 0) {
             return Result.success("大棚删除成功", null);
         }
         return Result.error(404, "大棚不存在: " + greenhouseId);

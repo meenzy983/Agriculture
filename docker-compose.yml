@@ -1,10 +1,9 @@
 networks:
   backend:
     driver: bridge
-  maxkb-net:
-    driver: bridge
 
 services:
+  # ---- 1. MySQL 8.0（统一业务 + 传感器数据存储，深度内存调优） ----
   mysql:
     image: mysql:8.0
     container_name: greenhouse-mysql
@@ -13,10 +12,10 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512M
-          cpus: "1.0"
+          memory: 320M
+          cpus: "0.8"
         reservations:
-          memory: 256M
+          memory: 160M
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-greenhouse_db}
@@ -25,7 +24,16 @@ services:
     volumes:
       - mysql-data:/var/lib/mysql
       - ./mysql-init:/docker-entrypoint-initdb.d
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --performance-schema=OFF
+      --innodb-buffer-pool-size=64M
+      --innodb-log-buffer-size=8M
+      --max-connections=50
+      --table-open-cache=200
+      --thread-cache-size=8
+      --host-cache-size=0
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
       interval: 10s
@@ -39,8 +47,37 @@ services:
       driver: json-file
       options:
         max-size: "10m"
-        max-file: "3"
+        max-file: "2"
 
+  # ---- 2. Redis 7（实时缓存 + 验证码，轻量内存上限） ----
+  redis:
+    image: redis:7-alpine
+    container_name: greenhouse-redis
+    networks:
+      - backend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    command: redis-server --save 60 1 --loglevel warning --maxmemory 64mb --maxmemory-policy allkeys-lru
+    deploy:
+      resources:
+        limits:
+          memory: 96M
+          cpus: "0.2"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  # ---- 3. Mosquitto MQTT Broker ----
   mqtt:
     image: eclipse-mosquitto:2
     container_name: greenhouse-mqtt
@@ -49,8 +86,8 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256M
-          cpus: "0.5"
+          memory: 64M
+          cpus: "0.3"
     ports:
       - "127.0.0.1:1883:1883"
     volumes:
@@ -68,24 +105,24 @@ services:
     logging:
       driver: json-file
       options:
-        max-size: "10m"
-        max-file: "3"
+        max-size: "5m"
+        max-file: "2"
 
+  # ---- 4. Spring Boot 主应用（内置 AI 智能体 + 常驻人脸识别 + 离线语音模型，glibc/JVM 调优） ----
   app:
     build: ./greenhouse
     container_name: greenhouse-app
     networks:
       - backend
-      - maxkb-net
     security_opt:
       - no-new-privileges:true
     deploy:
       resources:
         limits:
-          memory: 1792M
+          memory: 1280M
           cpus: "1.5"
         reservations:
-          memory: 768M
+          memory: 512M
     healthcheck:
       test: ["CMD-SHELL", "curl -k -f https://localhost:8080/api/health || exit 1"]
       interval: 30s
@@ -100,19 +137,41 @@ services:
       - ./frontend/dist:/app/static
       - ./nginx/certs/greenhouse.p12:/app/certs/greenhouse.p12:ro
     environment:
+      # 抑制 JNI (PyTorch / ONNX Runtime) 在 Linux glibc 下创建过多 64MB Arena 导致堆外虚高
+      MALLOC_ARENA_MAX: "2"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      JAVA_TOOL_OPTIONS: >-
+        -Djava.library.path=/usr/lib:/models/tts/lib
+        -Xms128m -Xmx512m
+        -XX:MaxMetaspaceSize=160m
+        -XX:+UseG1GC
+        -XX:MaxGCPauseMillis=100
+        -XX:G1PeriodicGCInterval=60000
+        -XX:+UseStringDeduplication
+        -Xss512k
+        -Djdk.nio.maxCachedBufferSize=262144
+        -Dorg.eclipse.paho.client.mqttv3.disableSocks=true
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/greenhouse_db?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-greenhouse_db}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       MQTT_BROKER_URL: ${MQTT_BROKER_URL:-tcp://mqtt:1883}
       MQTT_USERNAME: ${MQTT_USERNAME:-greenhouse}
       MQTT_PASSWORD: ${MQTT_PASSWORD}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
       KEYSTORE_PASSWORD: ${KEYSTORE_PASSWORD}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://localhost:8090,https://127.0.0.1:8090}
-      VOSK_ASR_ENABLED: "true"
-      VOSK_TTS_ENABLED: "true"
-      VOSK_WAKEWORD_ENABLED: "true"
+      # 内置轻量级 AI 智能体配置（兼容 DeepSeek / OpenAI / 千问）
+      LLM_API_URL: ${LLM_API_URL:-https://api.deepseek.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
+      # 常驻离线语音与人脸识别模型（按实训要求默认开启）
+      VOSK_ASR_ENABLED: ${VOSK_ASR_ENABLED:-true}
+      VOSK_TTS_ENABLED: ${VOSK_TTS_ENABLED:-true}
+      VOSK_WAKEWORD_ENABLED: ${VOSK_WAKEWORD_ENABLED:-true}
       VOSK_ASR_ENCODER: /models/asr/encoder.onnx
       VOSK_ASR_DECODER: /models/asr/decoder.onnx
       VOSK_ASR_TOKENS: /models/asr/tokens.txt
@@ -129,23 +188,17 @@ services:
       FACE_DET_MODEL_PATH: /models/face/mtcnn
       FACE_REC_MODEL_PATH: /models/face/insightface/model_ir_se50.pt
       FACE_LIVENESS_MODEL_PATH: /models/face/liveness/IIC_Fl.onnx
-      JAVA_TOOL_OPTIONS: -Djava.library.path=/usr/lib:/models/tts/lib -Xms256m -Xmx1g -Dorg.eclipse.paho.client.mqttv3.disableSocks=true
-      AGENT_BASE_URL: ${AGENT_BASE_URL:-http://maxkb:8080}
-      AGENT_APP_ID: ${AGENT_APP_ID:-019ebabf-775f-73a0-8202-08fed857fdfd}
-      AGENT_API_KEY: ${AGENT_API_KEY:-application-greenhouse-agent}
-      TSDB_URL: ${TSDB_URL:-jdbc:postgresql://timescaledb:5432/greenhouse_ts}
-      TSDB_USER: ${TSDB_USER:-greenhouse}
-      TSDB_PASSWORD: ${TSDB_PASSWORD}
-      REDIS_HOST: ${REDIS_HOST:-redis}
-      REDIS_PORT: ${REDIS_PORT:-6379}
       CAPTCHA_ENABLED: ${CAPTCHA_ENABLED:-true}
+      SENSOR_RETENTION_DAYS: ${SENSOR_RETENTION_DAYS:-30}
       MAIL_HOST: ${MAIL_HOST:-smtp.qq.com}
       MAIL_PORT: ${MAIL_PORT:-587}
-      MAIL_USERNAME: ${MAIL_USERNAME}
-      MAIL_PASSWORD: ${MAIL_PASSWORD}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
     depends_on:
       mysql:
         condition: service_healthy
+      redis:
+        condition: service_healthy
       mqtt:
         condition: service_healthy
     restart: unless-stopped
@@ -153,190 +206,9 @@ services:
       driver: json-file
       options:
         max-size: "10m"
-        max-file: "3"
+        max-file: "2"
 
-  simulator:
-    build:
-      context: .
-      dockerfile: simulator.Dockerfile
-    container_name: greenhouse-simulator
-    networks:
-      - backend
-    deploy:
-      resources:
-        limits:
-          memory: 128M
-          cpus: "0.3"
-    volumes:
-      - ./simulator.py:/app/simulator.py
-    environment:
-      MQTT_BROKER: mqtt
-      MQTT_PORT: "1883"
-      DEVICE_ID: device
-      MQTT_USERNAME: ${MQTT_USERNAME:-greenhouse}
-      MQTT_PASSWORD: ${MQTT_PASSWORD}
-    depends_on:
-      mqtt:
-        condition: service_healthy
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  maxkb:
-    image: 1panel/maxkb
-    container_name: greenhouse-maxkb
-    networks:
-      - maxkb-net
-      - backend
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: 2G
-          cpus: "0.5"
-    ports:
-      - "127.0.0.1:8080:8080"
-    volumes:
-      - maxkb-data:/opt/maxkb
-    environment:
-      - MAXKB_DB_HOST=maxkb-db
-      - MAXKB_DB_PORT=5432
-      - MAXKB_DB_USER=maxkb
-      - MAXKB_DB_PASSWORD=${MAXKB_DB_PASSWORD}
-      - MAXKB_DB_NAME=maxkb
-      - JWT_SECRET_KEY=${MAXKB_JWT_SECRET}
-    depends_on:
-      - maxkb-db
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  maxkb-db:
-    image: pgvector/pgvector:pg15
-    container_name: greenhouse-maxkb-db
-    networks:
-      - maxkb-net
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: 256M
-          cpus: "0.5"
-    environment:
-      POSTGRES_USER: maxkb
-      POSTGRES_PASSWORD: ${MAXKB_DB_PASSWORD}
-      POSTGRES_DB: maxkb
-    volumes:
-      - maxkb-db-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U maxkb"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  # ---- Redis 缓存（大棚列表、传感器数据、限流） ----
-  redis:
-    image: redis:7-alpine
-    container_name: greenhouse-redis
-    networks:
-      - backend
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:6379:6379"
-    command: redis-server --save 60 1 --loglevel warning --maxmemory 128mb --maxmemory-policy allkeys-lru
-    deploy:
-      resources:
-        limits:
-          memory: 192M
-          cpus: "0.3"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 3s
-      retries: 3
-    logging:
-      driver: json-file
-      options:
-        max-size: "5m"
-        max-file: "3"
-
-  # ---- TimescaleDB 时序数据库（传感器时序数据专用） ----
-  timescaledb:
-    image: timescale/timescaledb:latest-pg15
-    container_name: greenhouse-timescaledb
-    networks:
-      - backend
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: 512M
-          cpus: "0.5"
-        reservations:
-          memory: 128M
-    ports:
-      - "127.0.0.1:5433:5432"
-    environment:
-      POSTGRES_USER: ${TSDB_USER:-greenhouse}
-      POSTGRES_PASSWORD: ${TSDB_PASSWORD}
-      POSTGRES_DB: ${TSDB_DB:-greenhouse_ts}
-    volumes:
-      - timescaledb-data:/var/lib/postgresql/data
-      - ./timescaledb-init:/docker-entrypoint-initdb.d
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${TSDB_USER:-greenhouse} -d ${TSDB_DB:-greenhouse_ts}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  # ---- 数据库定时备份（每日凌晨 2 点） ----
-  backup:
-    build: ./backups
-    container_name: greenhouse-backup
-    networks:
-      - backend
-    environment:
-      - MYSQL_HOST=mysql
-      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
-      - MYSQL_DATABASE=${MYSQL_DATABASE:-greenhouse_db}
-      - TSDB_HOST=timescaledb
-      - TSDB_USER=${TSDB_USER:-greenhouse}
-      - TSDB_PASSWORD=${TSDB_PASSWORD}
-      - MAXKB_HOST=maxkb-db
-      - MAXKB_DB_PASSWORD=${MAXKB_DB_PASSWORD}
-      - BACKUP_DIR=/backups/data
-      - RETENTION_DAYS=30
-    volumes:
-      - backup-data:/backups/data
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: 256M
-          cpus: "0.3"
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  # Nginx 反向代理
+  # ---- 5. Nginx 反向代理与前端静态托管 ----
   nginx:
     image: nginx:1.27-alpine
     container_name: greenhouse-nginx
@@ -353,7 +225,6 @@ services:
       - backend
     depends_on:
       - app
-      - grafana
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -365,16 +236,76 @@ services:
     deploy:
       resources:
         limits:
-          memory: 128M
-          cpus: "0.5"
+          memory: 64M
+          cpus: "0.3"
     logging:
       driver: json-file
       options:
-        max-size: "10m"
-        max-file: "3"
+        max-size: "5m"
+        max-file: "2"
 
-  # ---- Ngrok 内网穿透 ----
+  # ---- 6. IoT 温室传感器模拟器 ----
+  simulator:
+    build:
+      context: .
+      dockerfile: simulator.Dockerfile
+    container_name: greenhouse-simulator
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+          cpus: "0.2"
+    volumes:
+      - ./simulator.py:/app/simulator.py
+    environment:
+      MQTT_BROKER: mqtt
+      MQTT_PORT: "1883"
+      DEVICE_ID: device
+      MQTT_USERNAME: ${MQTT_USERNAME:-greenhouse}
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+    depends_on:
+      mqtt:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  # ============================================================
+  # 以下为按需启用的可选运维/监控/穿透容器（默认不占内存）
+  # 启用监控: docker compose --profile monitoring up -d
+  # 启用备份: docker compose --profile ops up -d
+  # 启用穿透: docker compose --profile tunnel up -d
+  # ============================================================
+
+  backup:
+    profiles: ["ops"]
+    build: ./backups
+    container_name: greenhouse-backup
+    networks:
+      - backend
+    environment:
+      - MYSQL_HOST=mysql
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_DATABASE=${MYSQL_DATABASE:-greenhouse_db}
+      - BACKUP_ENCRYPTION_KEY=${BACKUP_ENCRYPTION_KEY:-}
+      - BACKUP_DIR=/backups/data
+      - RETENTION_DAYS=30
+    volumes:
+      - backup-data:/backups/data
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "0.2"
+
   ngrok:
+    profiles: ["tunnel"]
     image: ngrok/ngrok:latest
     container_name: greenhouse-ngrok
     networks:
@@ -391,14 +322,9 @@ services:
         limits:
           memory: 64M
           cpus: "0.1"
-    logging:
-      driver: json-file
-      options:
-        max-size: "5m"
-        max-file: "3"
 
-  # ---- Prometheus 监控 ----
   prometheus:
+    profiles: ["monitoring"]
     image: prom/prometheus:v2.53.0
     container_name: greenhouse-prometheus
     networks:
@@ -412,22 +338,17 @@ services:
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
-      - '--storage.tsdb.retention.time=30d'
+      - '--storage.tsdb.retention.time=15d'
       - '--web.enable-lifecycle'
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: 192M
           cpus: "0.3"
     restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
 
-  # ---- Grafana 可视化 ----
   grafana:
+    profiles: ["monitoring"]
     image: grafana/grafana:11.1.0
     container_name: greenhouse-grafana
     networks:
@@ -440,7 +361,7 @@ services:
       - GF_SERVER_SERVE_FROM_SUB_PATH=true
       - GF_AUTH_ANONYMOUS_ENABLED=false
       - GF_AUTH_BASIC_ENABLED=true
-      - GF_USERS_DEFAULT_THEME=dark
+      - GF_USERS_DEFAULT_THEME=light
     volumes:
       - grafana-data:/var/lib/grafana
       - ./grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
@@ -448,22 +369,14 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: 192M
           cpus: "0.3"
     restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
 
 volumes:
   mysql-data:
   mqtt-data:
   mqtt-log:
-  timescaledb-data:
   backup-data:
   prometheus-data:
   grafana-data:
-  maxkb-data:
-  maxkb-db-data:

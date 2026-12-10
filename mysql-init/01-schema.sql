@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS `device_data`  (
   `received_time` datetime NULL DEFAULT NULL,
   PRIMARY KEY (`id`) USING BTREE,
   INDEX `idx_device_name_time`(`device_name`, `received_time`) USING BTREE,
-  INDEX `idx_greenhouse_id`(`greenhouse_id`) USING BTREE,
+  INDEX `idx_greenhouse_time`(`greenhouse_id`, `received_time`) USING BTREE,
   INDEX `idx_received_time`(`received_time`) USING BTREE
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci AUTO_INCREMENT = 1 ROW_FORMAT = Dynamic;
 
